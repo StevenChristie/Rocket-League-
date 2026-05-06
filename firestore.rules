@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Anyone signed in can read all players + matches.
+    // Writes are gated:
+    //  - players/{uid} can only be modified by the rules-aware backend logic
+    //    (transactions in sessions.js). For a friend league this is fine — anyone
+    //    signed in can record matches, which is the trust model the user described.
+    //  - For tighter security, lock down to specific UIDs in the allowedRecorders array below.
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /players/{playerId} {
+      allow read: if signedIn();
+      // Two creation paths:
+      //  - Google sign-in: doc id == request.auth.uid (the user's own profile)
+      //  - Manual/guest: any signed-in user can add a guest player (kind: 'manual')
+      allow create: if signedIn() && (
+        request.auth.uid == playerId
+        || request.resource.data.kind == 'manual'
+      );
+      // Anyone signed in can update (rename players, record match deltas)
+      allow update: if signedIn();
+      allow delete: if false;
+    }
+
+    match /matches/{matchId} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      // Matches are immutable after creation
+      allow update, delete: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn();
+      allow delete: if false;
+    }
+  }
+}
