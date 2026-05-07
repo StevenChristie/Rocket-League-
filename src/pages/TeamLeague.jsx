@@ -11,7 +11,7 @@ import { configureLeague, openVoting, castVote, WIN_TARGET } from '../lib/teamLe
 import LogMatchModal from '../components/LogMatchModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
 import {
-  db, doc, setDoc, deleteDoc, addDoc, collection,
+  db, doc, setDoc, updateDoc, deleteDoc, addDoc, collection,
   serverTimestamp, getDocs, where, query,
 } from '../lib/firebase.js';
 
@@ -127,7 +127,11 @@ export default function TeamLeague() {
 
       {/* ── Dev tools (development only) ── */}
       {import.meta.env.DEV && (
-        <DevPanel league={league} userId={user?.uid} />
+        <DevPanel
+          league={league}
+          userId={user?.uid}
+          onClear={() => setShowConfig(true)}
+        />
       )}
 
       {/* ── Modals ── */}
@@ -530,7 +534,7 @@ function LoadingSkeleton() {
 const TEST_UIDS = ['test-player-1', 'test-player-2', 'test-player-3'];
 const TEST_NAMES = ['Alex', 'Jordan', 'Sam'];
 
-function DevPanel({ league, userId }) {
+function DevPanel({ league, userId, onClear }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -582,7 +586,29 @@ function DevPanel({ league, userId }) {
     setBusy(true); setMsg('');
     try {
       await deleteDoc(doc(db, 'teamLeague', 'current'));
-      setMsg('✓ League cleared');
+      onClear?.();
+    } catch (e) { setMsg('Error: ' + e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function declareWinner() {
+    if (!league || league.status !== 'active') { setMsg('League must be active to declare a winner'); return; }
+    setBusy(true); setMsg('');
+    try {
+      const entry = {
+        winner: 'A',
+        teamA: league.teamA,
+        teamB: league.teamB,
+        teamAMatchWins: WIN_TARGET,
+        teamBMatchWins: league.teamBMatchWins || 0,
+        completedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'teamLeague', 'current'), {
+        status: 'completed',
+        teamAMatchWins: WIN_TARGET,
+        leagueHistory: [...(league.leagueHistory || []), entry],
+      });
+      setMsg('✓ Team A declared winner');
     } catch (e) { setMsg('Error: ' + e.message); }
     finally { setBusy(false); }
   }
@@ -618,6 +644,10 @@ function DevPanel({ league, userId }) {
         <button onClick={autoVote} disabled={busy || !league || league.status !== 'voting'}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 disabled:opacity-40 transition-colors">
           Cast all votes → me
+        </button>
+        <button onClick={declareWinner} disabled={busy || !league || league.status !== 'active'}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-500 disabled:opacity-40 transition-colors">
+          Declare Team A winner
         </button>
         <button onClick={clearLeague} disabled={busy}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-500 disabled:opacity-40 transition-colors">
