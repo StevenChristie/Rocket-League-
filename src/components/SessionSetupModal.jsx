@@ -56,8 +56,8 @@ export default function SessionSetupModal({
           </button>
 
           <div className="flex items-center gap-3 mb-1">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
-              <Swords size={20} />
+            <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center">
+              <Swords size={20} className="text-rl-orange" />
             </div>
             <div>
               <h2 className="display text-xl sm:text-2xl font-black tracking-wide">

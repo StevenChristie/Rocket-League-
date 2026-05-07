@@ -272,8 +272,8 @@ function ConfigureModal({ players, current, onClose }) {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
-              <Swords size={18} />
+            <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center">
+              <Swords size={18} className="text-rl-orange" />
             </div>
             <div>
               <h2 className="display text-xl font-black tracking-wide">Configure League Teams</h2>
@@ -361,8 +361,8 @@ function LeagueTeamCol({ color, title, team, players, exclude, onChange }) {
 function EmptyState({ onSetup }) {
   return (
     <div className="glass p-12 text-center">
-      <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
-        <Shield size={28} />
+      <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-white/[0.06] border border-white/[0.10] flex items-center justify-center">
+        <Shield size={28} className="text-rl-orange" />
       </div>
       <div className="display text-2xl font-black">No league configured</div>
       <p className="text-slate-400 mt-2 text-sm max-w-xs mx-auto">

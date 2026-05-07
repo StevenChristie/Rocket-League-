@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { Check, Sparkles, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
+import { usePlayers } from '../hooks/usePlayers.js';
 import { createSession, recordMatch, closeSession } from '../lib/sessions.js';
 import RankUpModal from '../components/RankUpModal.jsx';
 import SessionSetupModal from '../components/SessionSetupModal.jsx';
@@ -22,8 +22,7 @@ const SLOTS = [
 
 export default function LogSession() {
   const { user } = useAuth();
-  const { friendUids } = useFriends(user?.uid);
-  const { players } = useFriendPlayers(user?.uid, friendUids);
+  const { players } = usePlayers();
   const navigate = useNavigate();
 
   const [matchup, setMatchup] = useState(null);
