@@ -1,7 +1,5 @@
-// Team league — Premier League-style.
-// One "current" league doc. First team to WIN_TARGET match wins wins the league.
-// A match win = being first to 3 game wins in a single session.
-// League winner is recorded in leagueHistory, then the doc resets.
+// Team league: setup → voting → active → completed
+// First team to WIN_TARGET match wins takes the title.
 
 import {
   db,
@@ -9,13 +7,12 @@ import {
   getDoc,
   setDoc,
   updateDoc,
-  onSnapshot,
   serverTimestamp,
   runTransaction,
+  onSnapshot,
 } from './firebase.js';
 
-export const WIN_TARGET = 15; // matches to win a league title
-const LEAGUE_DOC = 'teamLeague/current';
+export const WIN_TARGET = 15;
 
 export async function getLeague() {
   if (!db) return null;
@@ -23,73 +20,99 @@ export async function getLeague() {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-/**
- * Configure (or reset) the league's fixed team rosters.
- * teamA / teamB are arrays of 2 player UIDs.
- * Overwrites the current league — use only when setting up.
- */
-export async function configureLeague({ teamA, teamB }) {
+// Create or reconfigure — resets to setup phase
+export async function configureLeague({ teamA, teamB, createdBy }) {
   if (!db) throw new Error('Firestore not available');
   const existing = await getLeague();
-  const leagueHistory = existing?.leagueHistory ?? [];
   await setDoc(doc(db, 'teamLeague', 'current'), {
+    status: 'setup',
+    createdBy: createdBy || null,
+    createdAt: existing?.createdAt || serverTimestamp(),
     teamA,
     teamB,
+    matchOfficialVotes: {},
+    matchOfficial: null,
     teamAMatchWins: 0,
     teamBMatchWins: 0,
-    leagueHistory,
-    startedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    leagueHistory: existing?.leagueHistory ?? [],
   });
 }
 
-/**
- * Record a match result for the team league.
- * winner: 'A' | 'B'
- * Returns the updated league state and whether a league title was won.
- */
+// Transition setup → voting
+export async function openVoting() {
+  if (!db) throw new Error('Firestore not available');
+  await updateDoc(doc(db, 'teamLeague', 'current'), {
+    status: 'voting',
+    matchOfficialVotes: {},
+    matchOfficial: null,
+  });
+}
+
+// Cast a vote. When all 4 players have voted, auto-determines winner and moves to 'active'.
+export async function castVote({ voterUid, nomineeUid }) {
+  if (!db) throw new Error('Firestore not available');
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'teamLeague', 'current');
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('No league found');
+    const data = snap.data();
+    if (data.status !== 'voting') throw new Error('Voting is not open');
+
+    const allPlayers = [...(data.teamA || []), ...(data.teamB || [])];
+    const votes = { ...data.matchOfficialVotes, [voterUid]: nomineeUid };
+    const allVoted = allPlayers.every((uid) => votes[uid]);
+
+    let matchOfficial = null;
+    let status = 'voting';
+    if (allVoted) {
+      const tally = {};
+      for (const uid of Object.values(votes)) tally[uid] = (tally[uid] || 0) + 1;
+      matchOfficial = Object.entries(tally)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      status = 'active';
+    }
+
+    tx.update(ref, { matchOfficialVotes: votes, matchOfficial, status });
+    return { allVoted, matchOfficial, status };
+  });
+}
+
+// Record a match win; if WIN_TARGET reached, sets status to 'completed'
 export async function recordLeagueMatch(winner) {
   if (!db) throw new Error('Firestore not available');
-  const ref = doc(db, 'teamLeague', 'current');
-
-  return await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'teamLeague', 'current');
     const snap = await tx.get(ref);
-    if (!snap.exists()) return { leagueWon: false };
+    if (!snap.exists()) return null;
     const data = snap.data();
+    if (data.status !== 'active') return null;
 
-    const newA = (data.teamAMatchWins ?? 0) + (winner === 'A' ? 1 : 0);
-    const newB = (data.teamBMatchWins ?? 0) + (winner === 'B' ? 1 : 0);
-    const leagueWon = newA >= WIN_TARGET || newB >= WIN_TARGET;
-    const leagueWinner = newA >= WIN_TARGET ? 'A' : newB >= WIN_TARGET ? 'B' : null;
+    const aWins = (data.teamAMatchWins || 0) + (winner === 'A' ? 1 : 0);
+    const bWins = (data.teamBMatchWins || 0) + (winner === 'B' ? 1 : 0);
+    const leagueWinner = aWins >= WIN_TARGET ? 'A' : bWins >= WIN_TARGET ? 'B' : null;
 
-    if (leagueWon) {
-      const historyEntry = {
+    if (leagueWinner) {
+      const entry = {
         winner: leagueWinner,
         teamA: data.teamA,
         teamB: data.teamB,
-        teamAMatchWins: newA,
-        teamBMatchWins: newB,
+        teamAMatchWins: aWins,
+        teamBMatchWins: bWins,
         completedAt: serverTimestamp(),
       };
       tx.update(ref, {
-        teamAMatchWins: 0,
-        teamBMatchWins: 0,
-        leagueHistory: [...(data.leagueHistory ?? []), historyEntry],
-        updatedAt: serverTimestamp(),
+        status: 'completed',
+        teamAMatchWins: aWins,
+        teamBMatchWins: bWins,
+        leagueHistory: [...(data.leagueHistory || []), entry],
       });
-      return { leagueWon: true, leagueWinner, teamA: data.teamA, teamB: data.teamB };
+    } else {
+      tx.update(ref, { teamAMatchWins: aWins, teamBMatchWins: bWins });
     }
-
-    tx.update(ref, {
-      teamAMatchWins: newA,
-      teamBMatchWins: newB,
-      updatedAt: serverTimestamp(),
-    });
-    return { leagueWon: false, teamAMatchWins: newA, teamBMatchWins: newB };
+    return { leagueWinner };
   });
 }
 
-/** Real-time listener for the current league state. */
 export function watchLeague(cb) {
   if (!db) { cb(null); return () => {}; }
   return onSnapshot(doc(db, 'teamLeague', 'current'), (snap) => {

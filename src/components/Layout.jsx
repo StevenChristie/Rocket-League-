@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, Plus, History, LogOut, Rocket, Users, Shield } from 'lucide-react';
+import { Trophy, History, LogOut, Rocket, Users, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFriends } from '../hooks/useFriends.js';
 
@@ -64,7 +64,6 @@ function Header({ user, signOut }) {
 
         <nav className="hidden md:flex items-center gap-1">
           <HeaderLink to="/" icon={<Trophy size={16} />}>Leaderboard</HeaderLink>
-          <HeaderLink to="/log" icon={<Plus size={16} />}>Log Session</HeaderLink>
           <HeaderLink to="/league" icon={<Shield size={16} />}>Team League</HeaderLink>
           <HeaderLink to="/history" icon={<History size={16} />}>History</HeaderLink>
           <HeaderLink to="/friends" icon={<Users size={16} />}>Friends</HeaderLink>
@@ -134,9 +133,8 @@ function BottomNav({ uid }) {
 
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-xl bg-rl-navyDeep/85 border-t border-white/5">
-      <div className="grid grid-cols-5 max-w-md mx-auto">
+      <div className="grid grid-cols-4 max-w-md mx-auto">
         <BottomLink to="/" icon={<Trophy size={20} />} label="Ladder" />
-        <BottomLink to="/log" icon={<Plus size={20} />} label="Log" />
         <BottomLink to="/league" icon={<Shield size={20} />} label="League" />
         <BottomLink to="/history" icon={<History size={20} />} label="History" />
         <BottomLink to="/friends" icon={<Users size={20} />} label="Friends" badge={pendingCount} />

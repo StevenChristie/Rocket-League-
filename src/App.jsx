@@ -2,7 +2,6 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import Login from './pages/Login.jsx';
 import Leaderboard from './pages/Leaderboard.jsx';
-import LogSession from './pages/LogSession.jsx';
 import History from './pages/History.jsx';
 import Friends from './pages/Friends.jsx';
 import TeamLeague from './pages/TeamLeague.jsx';
@@ -39,7 +38,7 @@ function AppRoutes() {
     <Layout>
       <Routes>
         <Route path="/" element={<Leaderboard />} />
-        <Route path="/log" element={<LogSession />} />
+        <Route path="/log" element={<Navigate to="/league" replace />} />
         <Route path="/history" element={<History />} />
         <Route path="/friends" element={<Friends />} />
         <Route path="/league" element={<TeamLeague />} />
