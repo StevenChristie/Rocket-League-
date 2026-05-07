@@ -120,11 +120,16 @@ export function isValidUsername(u) {
   return /^[a-z0-9_]{3,20}$/.test(u);
 }
 
-/** Check whether a username is already taken. */
+/** Check whether a username is already taken. Returns true (available) on any read error. */
 export async function checkUsernameAvailable(username) {
-  if (!db) throw new Error('Firestore not available');
-  const snap = await getDoc(doc(db, 'usernames', username.toLowerCase()));
-  return !snap.exists();
+  if (!db) return true;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', username.toLowerCase()));
+    return !snap.exists();
+  } catch {
+    // Rules not yet deployed or offline — assume available; write will be the real gate
+    return true;
+  }
 }
 
 /** Claim a username for a user — atomic via batch write. */

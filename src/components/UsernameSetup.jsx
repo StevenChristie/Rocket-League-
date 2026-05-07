@@ -81,7 +81,7 @@ export default function UsernameSetup() {
           Pick your username
         </h1>
         <p className="text-slate-400 text-center text-sm mb-6">
-          Your friends will use this to send you requests. Lowercase letters, numbers, underscores. 3–20 chars.
+          Your friends will use this to find and add you. Just letters is fine — e.g. <span className="text-white font-semibold">steve</span>. 3–20 chars, no spaces.
         </p>
 
         <form onSubmit={submit} className="space-y-4">
@@ -91,7 +91,7 @@ export default function UsernameSetup() {
               type="text"
               value={value}
               onChange={(e) => handleChange(e.target.value)}
-              placeholder="your_name"
+              placeholder="steve"
               maxLength={20}
               className="input pl-7 w-full"
               autoFocus
