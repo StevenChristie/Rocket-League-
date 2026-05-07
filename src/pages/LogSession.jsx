@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Check, Sparkles, Swords, Users, X } from 'lucide-react';
+import { Check, Sparkles, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
 import { createSession, recordMatch, closeSession } from '../lib/sessions.js';
@@ -111,19 +111,7 @@ export default function LogSession() {
           </p>
         </header>
 
-        <div className="glass p-8 text-center">
-          <div className="w-14 h-14 rounded-2xl mx-auto mb-4 bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
-            <Swords size={22} />
-          </div>
-          <div className="display text-xl font-bold">Pick your teams to begin</div>
-          <p className="text-slate-400 text-sm mt-1 max-w-md mx-auto">
-            Choose the four players for tonight's session.
-          </p>
-          <button onClick={() => setSetupOpen(true)} className="btn-primary mt-5">
-            <Users size={16} />
-            Set up matchup
-          </button>
-        </div>
+        <ArenaStage onSetup={() => setSetupOpen(true)} />
 
         {setupOpen && (
           <SessionSetupModal
@@ -205,6 +193,90 @@ export default function LogSession() {
         />
       )}
     </div>
+  );
+}
+
+function ArenaStage({ onSetup }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, ease: 'easeOut' }}
+      className="relative panel overflow-hidden"
+    >
+      {/* Side glows */}
+      <div className="absolute inset-0 pointer-events-none"
+        style={{ background: 'radial-gradient(55% 100% at 0% 50%, rgba(245,130,32,0.10), transparent)' }} />
+      <div className="absolute inset-0 pointer-events-none"
+        style={{ background: 'radial-gradient(55% 100% at 100% 50%, rgba(0,191,255,0.08), transparent)' }} />
+
+      {/* Watermark letters */}
+      <span className="absolute -left-6 top-1/2 -translate-y-1/2 display font-black select-none pointer-events-none text-rl-orange"
+        style={{ fontSize: '18rem', lineHeight: 1, opacity: 0.04 }}>A</span>
+      <span className="absolute -right-6 top-1/2 -translate-y-1/2 display font-black select-none pointer-events-none text-rl-blue"
+        style={{ fontSize: '18rem', lineHeight: 1, opacity: 0.04 }}>B</span>
+
+      {/* Ghost two-column layout */}
+      <div className="grid grid-cols-2 divide-x divide-white/[0.05] min-h-[300px] sm:min-h-[340px]">
+        {/* Team A */}
+        <div className="flex flex-col items-center justify-center gap-4 p-8">
+          <div className="label text-rl-orange tracking-widest">Team A</div>
+          <div className="space-y-2.5 w-full max-w-[150px]">
+            {[0, 1].map((i) => (
+              <motion.div
+                key={i}
+                animate={{ opacity: [0.4, 0.7, 0.4] }}
+                transition={{ duration: 2.4, repeat: Infinity, delay: i * 0.6 }}
+                className="h-11 rounded-xl border border-dashed border-white/[0.10] bg-white/[0.02] flex items-center justify-center"
+              >
+                <span className="text-[11px] text-slate-600 tracking-widest uppercase">Player {i + 1}</span>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+
+        {/* Team B */}
+        <div className="flex flex-col items-center justify-center gap-4 p-8">
+          <div className="label text-rl-blue tracking-widest">Team B</div>
+          <div className="space-y-2.5 w-full max-w-[150px]">
+            {[0, 1].map((i) => (
+              <motion.div
+                key={i}
+                animate={{ opacity: [0.4, 0.7, 0.4] }}
+                transition={{ duration: 2.4, repeat: Infinity, delay: i * 0.6 + 0.3 }}
+                className="h-11 rounded-xl border border-dashed border-white/[0.10] bg-white/[0.02] flex items-center justify-center"
+              >
+                <span className="text-[11px] text-slate-600 tracking-widest uppercase">Player {i + 1}</span>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Centred VS + CTA overlay */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-5">
+        <motion.div
+          initial={{ scale: 0.7, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ delay: 0.15, type: 'spring', stiffness: 260, damping: 18 }}
+          className="relative"
+        >
+          <div className="display text-5xl sm:text-7xl font-black tracking-wider text-white">VS</div>
+          <div className="absolute inset-0 display text-5xl sm:text-7xl font-black tracking-wider text-rl-orange blur-xl opacity-40 -z-10">VS</div>
+        </motion.div>
+
+        <motion.button
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.28 }}
+          onClick={onSetup}
+          className="btn-primary px-7 py-3 text-base"
+        >
+          <Users size={17} />
+          Set up matchup
+        </motion.button>
+      </div>
+    </motion.div>
   );
 }
 

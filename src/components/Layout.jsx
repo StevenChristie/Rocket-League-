@@ -47,9 +47,9 @@ function Header({ user, signOut }) {
           <motion.div
             whileHover={{ rotate: -10, scale: 1.08 }}
             transition={{ type: 'spring', stiffness: 300 }}
-            className="w-9 h-9 rounded-xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center shadow-glow"
+            className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center"
           >
-            <Rocket size={18} className="text-rl-navyDeep" />
+            <Rocket size={18} className="text-rl-orange" />
           </motion.div>
           <div className="leading-tight">
             <div className="display font-black text-base tracking-wider">
