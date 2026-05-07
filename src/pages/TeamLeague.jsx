@@ -10,6 +10,10 @@ import { usePlayers } from '../hooks/usePlayers.js';
 import { configureLeague, openVoting, castVote, WIN_TARGET } from '../lib/teamLeague.js';
 import LogMatchModal from '../components/LogMatchModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
+import {
+  db, doc, setDoc, deleteDoc, addDoc, collection,
+  serverTimestamp, getDocs, where, query,
+} from '../lib/firebase.js';
 
 export default function TeamLeague() {
   const { user } = useAuth();
@@ -119,6 +123,11 @@ export default function TeamLeague() {
           playerById={playerById}
           onNewLeague={() => setShowConfig(true)}
         />
+      )}
+
+      {/* ── Dev tools (development only) ── */}
+      {import.meta.env.DEV && (
+        <DevPanel league={league} userId={user?.uid} />
       )}
 
       {/* ── Modals ── */}
@@ -512,6 +521,101 @@ function LoadingSkeleton() {
         <div className="h-24 rounded-xl bg-white/[0.03] animate-pulse" />
         <div className="h-24 rounded-xl bg-white/[0.03] animate-pulse" />
       </div>
+    </div>
+  );
+}
+
+/* ── Dev panel ── */
+
+const TEST_UIDS = ['test-player-1', 'test-player-2', 'test-player-3'];
+const TEST_NAMES = ['Alex', 'Jordan', 'Sam'];
+
+function DevPanel({ league, userId }) {
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function seed() {
+    if (!userId) return;
+    setBusy(true); setMsg('');
+    try {
+      for (let i = 0; i < 3; i++) {
+        await setDoc(doc(db, 'players', TEST_UIDS[i]), {
+          uid: TEST_UIDS[i],
+          displayName: `${TEST_NAMES[i]} (Test)`,
+          username: TEST_NAMES[i].toLowerCase() + '_test',
+          mmr: 500 + i * 120,
+          peakMmr: 500 + i * 120,
+          wins: i, losses: 0,
+          currentStreak: 0, bestStreak: 0,
+          gamesPlayed: i, kind: 'test',
+          email: null, photoURL: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await addDoc(collection(db, 'friendRequests'), {
+          from: userId,
+          to: TEST_UIDS[i],
+          status: 'accepted',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setMsg('✓ 3 test players seeded and added as friends');
+    } catch (e) { setMsg('Error: ' + e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function autoVote() {
+    if (!league || league.status !== 'voting') { setMsg('Open voting first'); return; }
+    setBusy(true); setMsg('');
+    try {
+      const allPlayers = [...(league.teamA || []), ...(league.teamB || [])];
+      for (const uid of allPlayers) {
+        await castVote({ voterUid: uid, nomineeUid: userId });
+      }
+      setMsg('✓ All votes cast — you are the match official');
+    } catch (e) { setMsg('Error: ' + e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function cleanup() {
+    setBusy(true); setMsg('');
+    try {
+      for (const uid of TEST_UIDS) {
+        try { await deleteDoc(doc(db, 'players', uid)); } catch {}
+      }
+      if (userId) {
+        const snap = await getDocs(query(collection(db, 'friendRequests'), where('from', '==', userId)));
+        for (const d of snap.docs) {
+          if (TEST_UIDS.includes(d.data().to)) await deleteDoc(d.ref);
+        }
+      }
+      setMsg('✓ Test data cleared');
+    } catch (e) { setMsg('Error: ' + e.message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="border border-dashed border-amber-500/30 rounded-xl p-4 bg-amber-500/[0.03]">
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-[10px] text-amber-500 font-bold uppercase tracking-widest">Dev Tools</span>
+        <span className="text-[9px] text-slate-600">· development only</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={seed} disabled={busy}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 disabled:opacity-40 transition-colors">
+          Seed 3 test players + friends
+        </button>
+        <button onClick={autoVote} disabled={busy || !league || league.status !== 'voting'}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 disabled:opacity-40 transition-colors">
+          Cast all votes → me
+        </button>
+        <button onClick={cleanup} disabled={busy}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-500 disabled:opacity-40 transition-colors">
+          Clear test data
+        </button>
+      </div>
+      {msg && <p className="text-xs text-slate-400 mt-2">{msg}</p>}
     </div>
   );
 }
