@@ -12,6 +12,7 @@ import {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   addDoc,
   query,
@@ -22,6 +23,7 @@ import {
   where,
   getDocs,
   limit,
+  writeBatch,
 } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -66,6 +68,7 @@ export {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   addDoc,
   query,
@@ -76,14 +79,16 @@ export {
   where,
   getDocs,
   limit,
+  writeBatch,
 };
 
 // ---- Player profile management ----
 
 import { STARTING_MMR } from './ranks.js';
 
+/** Returns the player doc + whether username needs to be set. */
 export async function ensurePlayerDoc(user) {
-  if (!db || !user) return;
+  if (!db || !user) return { needsUsername: false };
   const ref = doc(db, 'players', user.uid);
   const snap = await getDoc(ref);
   if (!snap.exists()) {
@@ -92,7 +97,8 @@ export async function ensurePlayerDoc(user) {
       displayName: user.displayName || user.email?.split('@')[0] || 'Player',
       email: user.email || null,
       photoURL: user.photoURL || null,
-      kind: 'google', // 'google' | 'manual'
+      kind: 'google',
+      username: null,
       mmr: STARTING_MMR,
       peakMmr: STARTING_MMR,
       wins: 0,
@@ -103,30 +109,47 @@ export async function ensurePlayerDoc(user) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    return { needsUsername: true };
   }
+  const data = snap.data();
+  return { needsUsername: !data.username };
 }
 
-/**
- * Create a manual ("guest") player — for friends who don't sign in with Google.
- * Anyone signed in can create one. Returns the new player id.
- */
-export async function createManualPlayer({ displayName, createdBy }) {
+/** Check if a username string is valid format. */
+export function isValidUsername(u) {
+  return /^[a-z0-9_]{3,20}$/.test(u);
+}
+
+/** Check whether a username is already taken. */
+export async function checkUsernameAvailable(username) {
   if (!db) throw new Error('Firestore not available');
-  const ref = await addDoc(collection(db, 'players'), {
-    displayName: displayName.trim(),
-    kind: 'manual',
-    createdBy: createdBy || null,
-    mmr: STARTING_MMR,
-    peakMmr: STARTING_MMR,
-    wins: 0,
-    losses: 0,
-    currentStreak: 0,
-    bestStreak: 0,
-    gamesPlayed: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  return ref.id;
+  const snap = await getDoc(doc(db, 'usernames', username.toLowerCase()));
+  return !snap.exists();
+}
+
+/** Claim a username for a user — atomic via batch write. */
+export async function claimUsername(uid, username) {
+  if (!db) throw new Error('Firestore not available');
+  const lower = username.toLowerCase().trim();
+  if (!isValidUsername(lower)) throw new Error('Username must be 3-20 chars: letters, numbers, underscores.');
+  const available = await checkUsernameAvailable(lower);
+  if (!available) throw new Error('Username already taken. Pick another.');
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'usernames', lower), { uid, createdAt: serverTimestamp() });
+  batch.update(doc(db, 'players', uid), { username: lower, updatedAt: serverTimestamp() });
+  await batch.commit();
+}
+
+/** Find a player by exact username. Returns player data or null. */
+export async function findPlayerByUsername(username) {
+  if (!db) throw new Error('Firestore not available');
+  const lower = username.toLowerCase().trim();
+  const snap = await getDoc(doc(db, 'usernames', lower));
+  if (!snap.exists()) return null;
+  const { uid } = snap.data();
+  const playerSnap = await getDoc(doc(db, 'players', uid));
+  if (!playerSnap.exists()) return null;
+  return { id: playerSnap.id, ...playerSnap.data() };
 }
 
 /**

@@ -1,7 +1,8 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, Plus, History, LogOut, Rocket } from 'lucide-react';
+import { Trophy, Plus, History, LogOut, Rocket, Users, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useFriends } from '../hooks/useFriends.js';
 
 export default function Layout({ children }) {
   const { user, signOut } = useAuth();
@@ -13,7 +14,6 @@ export default function Layout({ children }) {
       <div className="app-shell min-h-full">
         <Header user={user} signOut={signOut} />
         <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-          {/* Per-route fade-in (key forces remount), no exit animation */}
           <motion.div
             key={location.pathname}
             initial={{ opacity: 0, y: 8 }}
@@ -23,7 +23,7 @@ export default function Layout({ children }) {
             {children}
           </motion.div>
         </main>
-        <BottomNav />
+        <BottomNav uid={user?.uid} />
       </div>
     </>
   );
@@ -65,7 +65,9 @@ function Header({ user, signOut }) {
         <nav className="hidden md:flex items-center gap-1">
           <HeaderLink to="/" icon={<Trophy size={16} />}>Leaderboard</HeaderLink>
           <HeaderLink to="/log" icon={<Plus size={16} />}>Log Session</HeaderLink>
+          <HeaderLink to="/league" icon={<Shield size={16} />}>Team League</HeaderLink>
           <HeaderLink to="/history" icon={<History size={16} />}>History</HeaderLink>
+          <HeaderLink to="/friends" icon={<Users size={16} />}>Friends</HeaderLink>
         </nav>
 
         <div className="flex items-center gap-2">
@@ -126,30 +128,42 @@ function HeaderLink({ to, icon, children }) {
   );
 }
 
-function BottomNav() {
+function BottomNav({ uid }) {
+  const { incoming } = useFriends(uid);
+  const pendingCount = incoming?.length ?? 0;
+
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-xl bg-rl-navyDeep/85 border-t border-white/5">
-      <div className="grid grid-cols-3 max-w-md mx-auto">
+      <div className="grid grid-cols-5 max-w-md mx-auto">
         <BottomLink to="/" icon={<Trophy size={20} />} label="Ladder" />
         <BottomLink to="/log" icon={<Plus size={20} />} label="Log" />
+        <BottomLink to="/league" icon={<Shield size={20} />} label="League" />
         <BottomLink to="/history" icon={<History size={20} />} label="History" />
+        <BottomLink to="/friends" icon={<Users size={20} />} label="Friends" badge={pendingCount} />
       </div>
     </nav>
   );
 }
 
-function BottomLink({ to, icon, label }) {
+function BottomLink({ to, icon, label, badge }) {
   return (
     <NavLink
       to={to}
       end={to === '/'}
       className={({ isActive }) =>
-        `flex flex-col items-center gap-0.5 py-2.5 text-xs font-medium ${
+        `relative flex flex-col items-center gap-0.5 py-2.5 text-xs font-medium ${
           isActive ? 'text-rl-orange' : 'text-slate-400'
         }`
       }
     >
-      {icon}
+      <span className="relative">
+        {icon}
+        {badge > 0 && (
+          <span className="absolute -top-1 -right-1.5 w-4 h-4 rounded-full bg-rl-orange text-rl-navyDeep text-[9px] font-black flex items-center justify-center">
+            {badge}
+          </span>
+        )}
+      </span>
       <span>{label}</span>
     </NavLink>
   );

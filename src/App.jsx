@@ -4,7 +4,10 @@ import Login from './pages/Login.jsx';
 import Leaderboard from './pages/Leaderboard.jsx';
 import LogSession from './pages/LogSession.jsx';
 import History from './pages/History.jsx';
+import Friends from './pages/Friends.jsx';
+import TeamLeague from './pages/TeamLeague.jsx';
 import Layout from './components/Layout.jsx';
+import UsernameSetup from './components/UsernameSetup.jsx';
 
 export default function App() {
   return (
@@ -15,9 +18,9 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { user, loading, configured } = useAuth();
+  const { user, loading, configured, needsUsername } = useAuth();
 
-  if (!configured) return <Login />; // surface the .env warning even before loading auth
+  if (!configured) return <Login />;
 
   if (loading) {
     return (
@@ -29,12 +32,17 @@ function AppRoutes() {
 
   if (!user) return <Login />;
 
+  // Gate on username before showing anything else
+  if (needsUsername) return <UsernameSetup />;
+
   return (
     <Layout>
       <Routes>
         <Route path="/" element={<Leaderboard />} />
         <Route path="/log" element={<LogSession />} />
         <Route path="/history" element={<History />} />
+        <Route path="/friends" element={<Friends />} />
+        <Route path="/league" element={<TeamLeague />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

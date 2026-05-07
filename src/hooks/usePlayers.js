@@ -4,6 +4,7 @@ import {
   collection,
   query,
   orderBy,
+  where,
   onSnapshot,
   isFirebaseConfigured,
 } from '../lib/firebase.js';
@@ -46,4 +47,25 @@ export function useRecentMatches(maxN = 25) {
   }, [maxN]);
 
   return { matches, loading };
+}
+
+/** Fetch recent sessions (for grouping in History). */
+export function useRecentSessions(maxN = 20) {
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) {
+      setLoading(false);
+      return;
+    }
+    const q = query(collection(db, 'sessions'), orderBy('createdAt', 'desc'));
+    const unsub = onSnapshot(q, (snap) => {
+      setSessions(snap.docs.slice(0, maxN).map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+    return unsub;
+  }, [maxN]);
+
+  return { sessions, loading };
 }

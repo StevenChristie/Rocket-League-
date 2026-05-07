@@ -1,32 +1,51 @@
 import { motion } from 'framer-motion';
-import { Trophy, Coffee } from 'lucide-react';
+import { Trophy, Coffee, Shield, Crown } from 'lucide-react';
 import { useMemo } from 'react';
-import { useRecentMatches, usePlayers } from '../hooks/usePlayers.js';
+import { useRecentMatches, useRecentSessions, usePlayers } from '../hooks/usePlayers.js';
 
 export default function History() {
-  const { matches, loading } = useRecentMatches(40);
+  const { matches, loading: matchesLoading } = useRecentMatches(200);
+  const { sessions, loading: sessionsLoading } = useRecentSessions(40);
   const { players } = usePlayers();
+
+  const loading = matchesLoading || sessionsLoading;
+
   const playerById = useMemo(
     () => Object.fromEntries(players.map((p) => [p.id, p])),
     [players]
   );
 
+  // Group matches by sessionId, keyed by session order
+  const sessionGroups = useMemo(() => {
+    const bySession = {};
+    for (const m of matches) {
+      const sid = m.sessionId || '__ungrouped__';
+      if (!bySession[sid]) bySession[sid] = [];
+      bySession[sid].push(m);
+    }
+
+    return sessions.map((s) => ({
+      session: s,
+      games: (bySession[s.id] || []).sort(
+        (a, b) => (a.createdAt?.seconds ?? 0) - (b.createdAt?.seconds ?? 0)
+      ),
+    })).filter((g) => g.games.length > 0);
+  }, [matches, sessions]);
+
   return (
     <div className="space-y-6 pb-24 md:pb-10 max-w-3xl mx-auto">
       <header>
         <div className="label">Recent action</div>
-        <h1 className="display text-3xl sm:text-4xl font-black tracking-wide mt-1">
-          Match History
-        </h1>
+        <h1 className="display text-3xl sm:text-4xl font-black tracking-wide mt-1">Match History</h1>
       </header>
 
       {loading ? (
-        <div className="space-y-2">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-16 rounded-xl bg-white/[0.03] animate-pulse" />
+        <div className="space-y-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-32 rounded-xl bg-white/[0.03] animate-pulse" />
           ))}
         </div>
-      ) : matches.length === 0 ? (
+      ) : sessionGroups.length === 0 ? (
         <div className="glass p-8 text-center">
           <div className="display text-2xl font-bold">No history yet</div>
           <p className="text-slate-400 mt-1 text-sm">
@@ -34,85 +53,154 @@ export default function History() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-2">
-          {matches.map((m, idx) => (
-            <motion.li
-              key={m.id}
-              layout
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.02 }}
-              className={`glass-soft p-3 sm:p-4 ${m.isWarmup ? 'opacity-70' : ''}`}
-            >
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="w-9 h-9 rounded-lg flex items-center justify-center"
-                  style={{ background: m.isWarmup ? 'rgba(255,255,255,0.05)' : 'rgba(245,130,32,0.15)' }}
-                >
-                  {m.isWarmup ? <Coffee size={16} className="text-slate-400" /> : <Trophy size={16} className="text-rl-orange" />}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <TeamLabel
-                      ids={m.teamA}
-                      teamName={m.teamAName}
-                      highlight={m.winner === 'A'}
-                      accent="orange"
-                      playerById={playerById}
-                    />
-                    <span className="text-slate-500 text-xs uppercase tracking-widest px-1">vs</span>
-                    <TeamLabel
-                      ids={m.teamB}
-                      teamName={m.teamBName}
-                      highlight={m.winner === 'B'}
-                      accent="blue"
-                      playerById={playerById}
-                    />
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
-                    {m.scoreA != null && m.scoreB != null && (
-                      <span className="tabular-nums">{m.scoreA} – {m.scoreB}</span>
-                    )}
-                    <span>·</span>
-                    <span>{m.isWarmup ? 'Warmup (no MMR)' : `±${m.mmrDelta} MMR`}</span>
-                    {m.createdAt?.toDate && (
-                      <>
-                        <span className="hidden sm:inline">·</span>
-                        <span className="hidden sm:inline">
-                          {m.createdAt.toDate().toLocaleString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: 'numeric',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </motion.li>
+        <div className="space-y-4">
+          {sessionGroups.map(({ session, games }, idx) => (
+            <SessionBlock
+              key={session.id}
+              session={session}
+              games={games}
+              playerById={playerById}
+              idx={idx}
+            />
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
 }
 
-function TeamLabel({ ids, teamName, highlight, accent, playerById }) {
-  const accentClass = accent === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
-  const names = ids.map((id) => playerById[id]?.displayName || '...').join(' & ');
+function SessionBlock({ session, games, playerById, idx }) {
+  const nonWarmup = games.filter((g) => !g.isWarmup);
+  const teamAWins = nonWarmup.filter((g) => g.winner === 'A').length;
+  const teamBWins = nonWarmup.filter((g) => g.winner === 'B').length;
+
+  // Determine match winner from session doc (preferred) or compute from games
+  const matchWinner = session.matchWinner
+    ?? (teamAWins >= 3 ? 'A' : teamBWins >= 3 ? 'B' : null);
+
+  const firstGame = games[0];
+  const teamA = firstGame?.teamA ?? [];
+  const teamB = firstGame?.teamB ?? [];
+  const teamANames = teamA.map((id) => playerById[id]?.displayName || '…').join(' & ');
+  const teamBNames = teamB.map((id) => playerById[id]?.displayName || '…').join(' & ');
+
   return (
-    <span className={`text-sm ${highlight ? accentClass : 'text-slate-300'}`}>
-      {teamName ? (
-        <>
-          <span className="font-bold">{teamName}</span>
-          <span className="text-slate-500 font-normal"> ({names})</span>
-        </>
-      ) : (
-        <span className="font-semibold">{names}</span>
-      )}
-      {highlight && <span className="ml-1">🏆</span>}
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: idx * 0.03 }}
+      className="glass overflow-hidden"
+    >
+      {/* Session header — who won the match */}
+      <div className="px-4 py-3 border-b border-white/[0.06] flex items-center gap-3">
+        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+          matchWinner ? 'bg-rl-orange/15' : 'bg-white/[0.04]'
+        }`}>
+          {matchWinner ? <Trophy size={15} className="text-rl-orange" /> : <Shield size={15} className="text-slate-500" />}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <MatchTeamChip
+              names={teamANames}
+              won={matchWinner === 'A'}
+              color="orange"
+            />
+            <span className="text-slate-600 text-xs font-bold">vs</span>
+            <MatchTeamChip
+              names={teamBNames}
+              won={matchWinner === 'B'}
+              color="blue"
+            />
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+            {matchWinner ? (
+              <>
+                <Crown size={11} className="text-rl-orange" />
+                <span>
+                  <span className={matchWinner === 'A' ? 'text-rl-orange font-semibold' : 'text-rl-blue font-semibold'}>
+                    Team {matchWinner}
+                  </span>{' '}
+                  won the match {matchWinner === 'A' ? `${teamAWins}–${teamBWins}` : `${teamBWins}–${teamAWins}`}
+                </span>
+              </>
+            ) : (
+              <span>In progress · {teamAWins}–{teamBWins}</span>
+            )}
+            {session.createdAt?.toDate && (
+              <>
+                <span>·</span>
+                <span>
+                  {session.createdAt.toDate().toLocaleString(undefined, {
+                    month: 'short', day: 'numeric',
+                    hour: 'numeric', minute: '2-digit',
+                  })}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Individual games */}
+      <ul className="divide-y divide-white/[0.03]">
+        {games.map((g, gi) => (
+          <GameRow key={g.id} game={g} gameNumber={gi + 1} playerById={playerById} />
+        ))}
+      </ul>
+    </motion.div>
+  );
+}
+
+function MatchTeamChip({ names, won, color }) {
+  const accent = color === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
+  return (
+    <span className={`text-sm font-semibold ${won ? accent : 'text-slate-400'}`}>
+      {names}
+      {won && <span className="ml-1">🏆</span>}
     </span>
+  );
+}
+
+function GameRow({ game, gameNumber, playerById }) {
+  const isWarmup = game.isWarmup;
+  const aNames = game.teamA?.map((id) => playerById[id]?.displayName || '…').join(' & ');
+  const bNames = game.teamB?.map((id) => playerById[id]?.displayName || '…').join(' & ');
+
+  return (
+    <li className={`px-4 py-2.5 flex items-center gap-3 ${isWarmup ? 'opacity-60' : ''}`}>
+      <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0"
+        style={{ background: isWarmup ? 'rgba(255,255,255,0.04)' : 'transparent' }}
+      >
+        {isWarmup ? <Coffee size={12} className="text-slate-500" /> : (
+          <span className="text-[10px] text-slate-600 tabular-nums font-bold">{gameNumber}</span>
+        )}
+      </div>
+
+      <div className="flex-1 min-w-0 flex items-center gap-2 text-sm flex-wrap">
+        <span className={game.winner === 'A' ? 'font-bold text-rl-orange' : 'text-slate-400'}>
+          {aNames}
+        </span>
+        <span className="text-slate-600 text-xs">vs</span>
+        <span className={game.winner === 'B' ? 'font-bold text-rl-blue' : 'text-slate-400'}>
+          {bNames}
+        </span>
+        {game.scoreA != null && game.scoreB != null && (
+          <span className="text-slate-500 text-xs tabular-nums">
+            ({game.scoreA}–{game.scoreB})
+          </span>
+        )}
+      </div>
+
+      <div className="text-xs text-slate-500 text-right flex-shrink-0">
+        {isWarmup ? (
+          <span>Warmup</span>
+        ) : (
+          <span className={game.winner === 'A' ? 'text-rl-orange' : 'text-rl-blue'}>
+            Team {game.winner} ±{game.mmrDelta}
+          </span>
+        )}
+      </div>
+    </li>
   );
 }

@@ -1,20 +1,21 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Crown, Flame, Trophy, TrendingUp, ChevronUp, ChevronDown,
-  UserPlus, Pencil, Sparkles,
+  Crown, Flame, Trophy, TrendingUp, ChevronUp, ChevronDown, Sparkles,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { usePlayers } from '../hooks/usePlayers.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
 import RankBadge from '../components/RankBadge.jsx';
 import MmrBar from '../components/MmrBar.jsx';
-import PlayerModal from '../components/PlayerModal.jsx';
 import { rankFromMmr } from '../lib/ranks.js';
 
 export default function Leaderboard() {
-  const { players, loading } = usePlayers();
-  const [modal, setModal] = useState(null); // { mode: 'add' | 'edit', player? }
+  const { user } = useAuth();
+  const { friendUids, loading: friendsLoading } = useFriends(user?.uid);
+  const { players, loading: playersLoading } = useFriendPlayers(user?.uid, friendUids);
 
+  const loading = friendsLoading || playersLoading;
   const sorted = useMemo(
     () => [...players].sort((a, b) => (b.mmr ?? 0) - (a.mmr ?? 0)),
     [players]
@@ -25,7 +26,6 @@ export default function Leaderboard() {
 
   return (
     <div className="space-y-10 pb-24 md:pb-10">
-      {/* Headline */}
       <motion.header
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -43,26 +43,19 @@ export default function Leaderboard() {
             2v2 best-of-3, MMR per match win. Climb from Bronze I to Supersonic Legend.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setModal({ mode: 'add' })} className="btn-secondary text-sm">
-            <UserPlus size={14} /> Add player
-          </button>
-          <Link to="/log" className="btn-primary">
-            <Trophy size={16} /> Log session
-          </Link>
-        </div>
+        <Link to="/log" className="btn-primary">
+          <Trophy size={16} /> Log session
+        </Link>
       </motion.header>
 
-      {/* Podium */}
       {loading ? (
         <PodiumSkeleton />
       ) : top3.length > 0 ? (
-        <Podium top3={top3} onEditName={(p) => setModal({ mode: 'edit', player: p })} />
+        <Podium top3={top3} />
       ) : (
-        <Empty onAddPlayer={() => setModal({ mode: 'add' })} />
+        <Empty />
       )}
 
-      {/* Standings list */}
       {top3.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-4">
@@ -76,24 +69,11 @@ export default function Leaderboard() {
           <ol className="space-y-2">
             <AnimatePresence initial={false}>
               {sorted.map((p, idx) => (
-                <PlayerRow
-                  key={p.id}
-                  player={p}
-                  rank={idx + 1}
-                  onEdit={() => setModal({ mode: 'edit', player: p })}
-                />
+                <PlayerRow key={p.id} player={p} rank={idx + 1} />
               ))}
             </AnimatePresence>
           </ol>
         </section>
-      )}
-
-      {modal && (
-        <PlayerModal
-          mode={modal.mode}
-          player={modal.player}
-          onClose={() => setModal(null)}
-        />
       )}
     </div>
   );
@@ -101,21 +81,19 @@ export default function Leaderboard() {
 
 /* ---------- Podium ----------------------------------------------------- */
 
-function Podium({ top3, onEditName }) {
-  // Visual order: 2nd, 1st, 3rd  (so 1st is centered and tallest)
+function Podium({ top3 }) {
   const order = [top3[1], top3[0], top3[2]].filter(Boolean);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-end">
       {order.map((p) => {
-        const place =
-          p === top3[0] ? 1 : p === top3[1] ? 2 : 3;
-        return <PodiumCard key={p.id} player={p} place={place} onEditName={onEditName} />;
+        const place = p === top3[0] ? 1 : p === top3[1] ? 2 : 3;
+        return <PodiumCard key={p.id} player={p} place={place} />;
       })}
     </div>
   );
 }
 
-function PodiumCard({ player, place, onEditName }) {
+function PodiumCard({ player, place }) {
   const r = rankFromMmr(player.mmr ?? 0);
   const isFirst = place === 1;
   const heightClass = isFirst ? 'sm:h-[460px]' : place === 2 ? 'sm:h-[400px]' : 'sm:h-[360px]';
@@ -126,8 +104,7 @@ function PodiumCard({ player, place, onEditName }) {
       : place === 2
       ? 'radial-gradient(70% 100% at 50% 0%, rgba(184,196,204,0.12), transparent 60%)'
       : 'radial-gradient(70% 100% at 50% 0%, rgba(164,90,42,0.14), transparent 60%)';
-  const ribbon =
-    place === 1 ? 'CHAMPION' : place === 2 ? 'RUNNER-UP' : 'THIRD PLACE';
+  const ribbon = place === 1 ? 'CHAMPION' : place === 2 ? 'RUNNER-UP' : 'THIRD PLACE';
   const streak = player.currentStreak ?? 0;
 
   return (
@@ -138,10 +115,8 @@ function PodiumCard({ player, place, onEditName }) {
       transition={{ type: 'spring', stiffness: 220, damping: 24, delay: place * 0.05 }}
       className={`relative panel ${heightClass} p-5 sm:p-6 flex flex-col items-center text-center overflow-hidden`}
     >
-      {/* Glow */}
       <div className="absolute inset-0 pointer-events-none" style={{ background: placeBgGlow }} />
 
-      {/* Place ribbon */}
       <div className={`absolute top-3 left-3 right-3 flex items-center justify-between text-[11px] tracking-[0.25em] font-bold uppercase ${placeColor}`}>
         <span className="display flex items-center gap-1.5">
           {isFirst && <Crown size={14} />}
@@ -150,20 +125,13 @@ function PodiumCard({ player, place, onEditName }) {
         <span className="text-slate-500 font-mono">#{place}</span>
       </div>
 
-      {/* Big numeral background */}
       <div
         className={`absolute display font-black select-none pointer-events-none ${placeColor}`}
-        style={{
-          fontSize: isFirst ? '14rem' : '11rem',
-          lineHeight: 1,
-          opacity: 0.07,
-          top: '20%',
-        }}
+        style={{ fontSize: isFirst ? '14rem' : '11rem', lineHeight: 1, opacity: 0.07, top: '20%' }}
       >
         {place}
       </div>
 
-      {/* Badge */}
       <div className="relative mt-8 mb-3">
         <RankBadge mmr={player.mmr ?? 0} size={isFirst ? 'xl' : 'lg'} showLabel={false} />
         {streak >= 3 && (
@@ -177,22 +145,14 @@ function PodiumCard({ player, place, onEditName }) {
         )}
       </div>
 
-      {/* Name + rank */}
       <div className="relative">
-        <button
-          onClick={() => onEditName(player)}
-          className="group display text-xl sm:text-2xl font-black tracking-wide hover:text-rl-orange transition-colors flex items-center gap-1.5"
-          title="Click to rename"
-        >
-          {player.displayName}
-          <Pencil size={12} className="opacity-0 group-hover:opacity-60 transition-opacity" />
-        </button>
-        <div className="text-sm mt-1" style={{ color: r.tier.color }}>
-          {r.fullName}
-        </div>
+        <div className="display text-xl sm:text-2xl font-black tracking-wide">{player.displayName}</div>
+        {player.username && (
+          <div className="text-xs text-slate-500 mt-0.5">@{player.username}</div>
+        )}
+        <div className="text-sm mt-1" style={{ color: r.tier.color }}>{r.fullName}</div>
       </div>
 
-      {/* Stats strip */}
       <div className="relative mt-auto w-full grid grid-cols-3 gap-2 pt-4">
         <PodiumStat label="MMR" value={Math.round(player.mmr ?? 0)} highlight={isFirst} />
         <PodiumStat label="Wins" value={player.wins ?? 0} />
@@ -213,9 +173,9 @@ function PodiumStat({ label, value, highlight }) {
   );
 }
 
-/* ---------- Player row (positions 4+) --------------------------------- */
+/* ---------- Player row -------------------------------------------------- */
 
-function PlayerRow({ player, rank, onEdit }) {
+function PlayerRow({ player, rank }) {
   const r = rankFromMmr(player.mmr ?? 0);
   const winRate =
     (player.wins ?? 0) + (player.losses ?? 0) > 0
@@ -224,7 +184,6 @@ function PlayerRow({ player, rank, onEdit }) {
 
   const streak = player.currentStreak ?? 0;
   const StreakIcon = streak > 0 ? ChevronUp : streak < 0 ? ChevronDown : null;
-  const isManual = player.kind === 'manual';
 
   return (
     <motion.li
@@ -233,7 +192,7 @@ function PlayerRow({ player, rank, onEdit }) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ type: 'spring', stiffness: 220, damping: 28 }}
-      className="group panel p-3 sm:p-4 flex items-center gap-3 sm:gap-4 hover:border-white/20 transition-colors"
+      className="panel p-3 sm:p-4 flex items-center gap-3 sm:gap-4 hover:border-white/20 transition-colors"
     >
       <div className="w-10 sm:w-12 text-center">
         <div className={`display font-black text-2xl sm:text-3xl tabular-nums ${
@@ -250,18 +209,9 @@ function PlayerRow({ player, rank, onEdit }) {
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={onEdit}
-            className="font-bold truncate hover:text-rl-orange transition-colors flex items-center gap-1.5 text-base"
-            title="Click to rename"
-          >
-            {player.displayName}
-            <Pencil size={11} className="opacity-0 group-hover:opacity-60 transition-opacity" />
-          </button>
-          {isManual && (
-            <span className="text-[9px] uppercase tracking-[0.2em] px-1.5 py-0.5 rounded bg-white/5 text-slate-500 border border-white/5">
-              guest
-            </span>
+          <span className="font-bold truncate text-base">{player.displayName}</span>
+          {player.username && (
+            <span className="text-[10px] text-slate-500">@{player.username}</span>
           )}
           {streak !== 0 && (
             <span
@@ -270,7 +220,6 @@ function PlayerRow({ player, rank, onEdit }) {
                   ? 'bg-rl-orange/15 text-rl-orange'
                   : 'bg-slate-500/15 text-slate-400'
               }`}
-              title={streak > 0 ? `${streak} game win streak` : `${Math.abs(streak)} game loss streak`}
             >
               {StreakIcon && <StreakIcon size={12} />}
               {Math.abs(streak)}
@@ -312,19 +261,19 @@ function PodiumSkeleton() {
   );
 }
 
-function Empty({ onAddPlayer }) {
+function Empty() {
   return (
     <div className="panel py-16 px-6 text-center">
       <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
         <Trophy size={28} />
       </div>
-      <div className="display text-3xl font-black neon-white">No champions yet</div>
+      <div className="display text-3xl font-black neon-white">No players yet</div>
       <p className="text-slate-400 mt-2 max-w-md mx-auto">
-        Add your friends as players (no Google sign-in needed for them) and you're ready to log a session.
+        Add friends via the Friends page and they'll appear here once accepted.
       </p>
-      <button onClick={onAddPlayer} className="btn-primary mt-6">
-        <UserPlus size={16} /> Add your first player
-      </button>
+      <Link to="/friends" className="btn-primary mt-6 inline-flex">
+        Go to Friends
+      </Link>
     </div>
   );
 }

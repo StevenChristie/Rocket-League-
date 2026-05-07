@@ -15,9 +15,10 @@ import {
 } from './firebase.js';
 
 import { applyMatchResult, detectRankChange } from './ranks.js';
+import { getLeague, recordLeagueMatch } from './teamLeague.js';
 
 /**
- * Records a single 2v2 match.
+ * Records a single 2v2 match (one game within a session).
  * teamA / teamB are arrays of two player UIDs.
  * winner is 'A' or 'B'.
  * isWarmup matches don't affect MMR but are still saved.
@@ -28,8 +29,6 @@ export async function recordMatch({
   sessionId,
   teamA,
   teamB,
-  teamAName,
-  teamBName,
   winner,
   scoreA,
   scoreB,
@@ -48,7 +47,6 @@ export async function recordMatch({
       playerSnaps.map((s, i) => [playerIds[i], { ref: playerRefs[i], data: s.data() }])
     );
 
-    // Compute team-average MMR for ELO-style swing
     const teamAMmr = avg(teamA.map((id) => players[id].data?.mmr ?? 0));
     const teamBMmr = avg(teamB.map((id) => players[id].data?.mmr ?? 0));
 
@@ -95,7 +93,6 @@ export async function recordMatch({
         });
       }
     } else {
-      // warmup: still increment gamesPlayed for history
       for (const uid of playerIds) {
         const p = players[uid].data || {};
         tx.update(players[uid].ref, {
@@ -109,8 +106,6 @@ export async function recordMatch({
       sessionId,
       teamA,
       teamB,
-      teamAName: teamAName || null,
-      teamBName: teamBName || null,
       winner,
       scoreA: Number.isFinite(scoreA) ? scoreA : null,
       scoreB: Number.isFinite(scoreB) ? scoreB : null,
@@ -126,16 +121,57 @@ export async function recordMatch({
   return result;
 }
 
-export async function createSession({ createdBy, teamAName, teamBName }) {
+export async function createSession({ createdBy }) {
   if (!db) throw new Error('Firestore not available');
   const ref = await addDoc(collection(db, 'sessions'), {
     createdBy: createdBy || null,
-    teamAName: teamAName || null,
-    teamBName: teamBName || null,
     createdAt: serverTimestamp(),
     closed: false,
+    matchWinner: null,
+    teamAGameWins: 0,
+    teamBGameWins: 0,
   });
   return ref.id;
+}
+
+/**
+ * Close a session: record the final match winner (who won 3 games first)
+ * and propagate that win to the team league if the teams match the config.
+ */
+export async function closeSession({ sessionId, teamA, teamB, teamAGameWins, teamBGameWins }) {
+  if (!db) throw new Error('Firestore not available');
+  const matchWinner = teamAGameWins >= 3 ? 'A' : teamBGameWins >= 3 ? 'B' : null;
+
+  await updateDoc(doc(db, 'sessions', sessionId), {
+    matchWinner,
+    teamAGameWins,
+    teamBGameWins,
+    closed: true,
+  });
+
+  // Check if these teams match the league config and propagate the match win
+  if (matchWinner) {
+    try {
+      const league = await getLeague();
+      if (league && isTeamMatch(league.teamA, teamA) && isTeamMatch(league.teamB, teamB)) {
+        await recordLeagueMatch(matchWinner);
+      } else if (league && isTeamMatch(league.teamA, teamB) && isTeamMatch(league.teamB, teamA)) {
+        // Teams are swapped — flip the winner
+        await recordLeagueMatch(matchWinner === 'A' ? 'B' : 'A');
+      }
+    } catch {
+      // Don't fail the session close if league update errors
+    }
+  }
+
+  return matchWinner;
+}
+
+/** True if two uid arrays contain the same set of players (order-independent). */
+function isTeamMatch(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  const setA = new Set(a);
+  return b.every((uid) => setA.has(uid));
 }
 
 function avg(arr) {

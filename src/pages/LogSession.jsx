@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Check, Pencil, Sparkles, Swords, Users, X } from 'lucide-react';
-import { usePlayers } from '../hooks/usePlayers.js';
+import { Check, Sparkles, Swords, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { createSession, recordMatch } from '../lib/sessions.js';
+import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
+import { createSession, recordMatch, closeSession } from '../lib/sessions.js';
 import RankUpModal from '../components/RankUpModal.jsx';
 import SessionSetupModal from '../components/SessionSetupModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
@@ -22,16 +22,13 @@ const SLOTS = [
 
 export default function LogSession() {
   const { user } = useAuth();
-  const { players } = usePlayers();
+  const { friendUids } = useFriends(user?.uid);
+  const { players } = useFriendPlayers(user?.uid, friendUids);
   const navigate = useNavigate();
 
-  // Matchup config — set via SessionSetupModal
   const [matchup, setMatchup] = useState(null);
-  // Modal is opened explicitly by the user — keeps the empty state always visible
-  // first so the page never appears blank.
   const [setupOpen, setSetupOpen] = useState(false);
-
-  const [results, setResults] = useState({}); // key -> { winner, scoreA, scoreB }
+  const [results, setResults] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [rankUp, setRankUp] = useState(null);
 
@@ -51,6 +48,8 @@ export default function LogSession() {
     try {
       const sessionId = await createSession({ createdBy: user.uid });
       let lastRankChange = null;
+      let teamAGameWins = 0;
+      let teamBGameWins = 0;
 
       for (const slot of SLOTS) {
         const r = results[slot.key];
@@ -65,6 +64,10 @@ export default function LogSession() {
           isWarmup: slot.warmup,
           loggedBy: user.uid,
         });
+        if (!slot.warmup) {
+          if (r.winner === 'A') teamAGameWins++;
+          else teamBGameWins++;
+        }
         const change = out.rankChanges?.[user.uid];
         if (change?.changed && change.kind === 'tier-up') {
           lastRankChange = {
@@ -74,6 +77,14 @@ export default function LogSession() {
           };
         }
       }
+
+      await closeSession({
+        sessionId,
+        teamA: matchup.teamA,
+        teamB: matchup.teamB,
+        teamAGameWins,
+        teamBGameWins,
+      });
 
       if (lastRankChange) {
         setRankUp(lastRankChange);
@@ -87,7 +98,6 @@ export default function LogSession() {
     }
   }
 
-  // Empty state — modal hasn't been confirmed yet
   if (!matchup) {
     return (
       <div className="space-y-6 pb-24 md:pb-10 max-w-3xl mx-auto">
@@ -107,7 +117,7 @@ export default function LogSession() {
           </div>
           <div className="display text-xl font-bold">Pick your teams to begin</div>
           <p className="text-slate-400 text-sm mt-1 max-w-md mx-auto">
-            Set the team names and choose the four players. The matchup will show up here.
+            Choose the four players for tonight's session.
           </p>
           <button onClick={() => setSetupOpen(true)} className="btn-primary mt-5">
             <Users size={16} />
@@ -138,14 +148,12 @@ export default function LogSession() {
         </p>
       </header>
 
-      {/* Matchup hero */}
       <MatchupHero
         matchup={matchup}
         playerById={playerById}
         onEdit={() => setSetupOpen(true)}
       />
 
-      {/* Game logging */}
       <section className="space-y-3">
         <h2 className="display text-lg font-bold tracking-wide flex items-center gap-2">
           <Sparkles size={16} className="text-rl-orange" />
@@ -155,8 +163,6 @@ export default function LogSession() {
           <GameRow
             key={slot.key}
             slot={slot}
-            teamAName={matchup.teamAName}
-            teamBName={matchup.teamBName}
             value={results[slot.key]}
             onChange={(r) => setResults((s) => ({ ...s, [slot.key]: r }))}
             onClear={() =>
@@ -171,20 +177,13 @@ export default function LogSession() {
       </section>
 
       <div className="flex justify-between pt-2">
-        <button onClick={() => navigate('/')} className="btn-secondary">
-          Cancel
-        </button>
+        <button onClick={() => navigate('/')} className="btn-secondary">Cancel</button>
         <button
           disabled={Object.keys(results).length === 0 || submitting}
           onClick={submit}
           className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {submitting ? 'Saving…' : (
-            <>
-              <Check size={16} />
-              Save session
-            </>
-          )}
+          {submitting ? 'Saving…' : <><Check size={16} /> Save session</>}
         </button>
       </div>
 
@@ -202,10 +201,7 @@ export default function LogSession() {
           playerName={rankUp.player}
           prev={rankUp.prev}
           next={rankUp.next}
-          onClose={() => {
-            setRankUp(null);
-            navigate('/');
-          }}
+          onClose={() => { setRankUp(null); navigate('/'); }}
         />
       )}
     </div>
@@ -215,8 +211,6 @@ export default function LogSession() {
 function MatchupHero({ matchup, playerById, onEdit }) {
   const aPlayers = matchup.teamA.map((id) => playerById[id]).filter(Boolean);
   const bPlayers = matchup.teamB.map((id) => playerById[id]).filter(Boolean);
-  const teamAName = matchup.teamAName || 'Team A';
-  const teamBName = matchup.teamBName || 'Team B';
 
   return (
     <motion.section
@@ -225,11 +219,9 @@ function MatchupHero({ matchup, playerById, onEdit }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: 'easeOut' }}
     >
-      {/* Edge glows */}
       <div className="absolute inset-0 poster-glow-orange pointer-events-none" />
       <div className="absolute inset-0 poster-glow-blue pointer-events-none" />
 
-      {/* Big watermark numerals on each side */}
       <span
         className="absolute -left-4 top-2 display font-black select-none pointer-events-none neon-orange"
         style={{ fontSize: '10rem', lineHeight: 1, opacity: 0.06 }}
@@ -244,7 +236,6 @@ function MatchupHero({ matchup, playerById, onEdit }) {
       </span>
 
       <div className="relative px-4 sm:px-8 py-8 sm:py-10">
-        {/* Pre-match label */}
         <div className="flex items-center justify-center gap-2 mb-6">
           <span className="hairline flex-1 max-w-[60px]" />
           <span className="display text-[10px] tracking-[0.4em] text-slate-400 font-bold uppercase">
@@ -254,17 +245,15 @@ function MatchupHero({ matchup, playerById, onEdit }) {
         </div>
 
         <div className="grid grid-cols-[1fr_auto_1fr] gap-3 sm:gap-8 items-center">
-          <PosterSide color="orange" name={teamAName} players={aPlayers} align="left" />
-
+          <PosterSide color="orange" players={aPlayers} align="left" />
           <VsDivider />
-
-          <PosterSide color="blue" name={teamBName} players={bPlayers} align="right" />
+          <PosterSide color="blue" players={bPlayers} align="right" />
         </div>
 
         <div className="flex justify-center mt-6">
           <button onClick={onEdit} className="btn-ghost text-xs">
-            <Pencil size={12} />
-            Edit teams
+            <Users size={12} />
+            Change players
           </button>
         </div>
       </div>
@@ -282,42 +271,33 @@ function VsDivider() {
         transition={{ delay: 0.2, type: 'spring', stiffness: 220, damping: 14 }}
         className="relative"
       >
-        <div className="display text-3xl sm:text-5xl font-black tracking-wider text-white">
-          VS
-        </div>
-        <div className="absolute inset-0 display text-3xl sm:text-5xl font-black tracking-wider text-rl-orange blur-md opacity-60 -z-10">
-          VS
-        </div>
+        <div className="display text-3xl sm:text-5xl font-black tracking-wider text-white">VS</div>
+        <div className="absolute inset-0 display text-3xl sm:text-5xl font-black tracking-wider text-rl-orange blur-md opacity-60 -z-10">VS</div>
       </motion.div>
       <span className="slash-divider w-1 h-12 sm:h-20 rounded-full opacity-50" />
     </div>
   );
 }
 
-function PosterSide({ color, name, players, align }) {
+function PosterSide({ color, players, align }) {
   const isOrange = color === 'orange';
-  const align_items = align === 'left' ? 'items-center sm:items-start' : 'items-center sm:items-end';
-  const text_align = align === 'left' ? 'sm:text-left' : 'sm:text-right';
   const neon = isOrange ? 'neon-orange' : 'neon-blue';
+  const alignItems = align === 'left' ? 'items-center sm:items-start' : 'items-center sm:items-end';
+  const textAlign = align === 'left' ? 'sm:text-left' : 'sm:text-right';
 
   return (
-    <div className={`flex flex-col ${align_items} gap-3 text-center ${text_align}`}>
-      {/* Team chip */}
+    <div className={`flex flex-col ${alignItems} gap-3 text-center ${textAlign}`}>
       <div className={`label ${isOrange ? 'text-rl-orange' : 'text-rl-blue'}`}>
         {align === 'left' ? 'Team A' : 'Team B'}
       </div>
-
-      {/* Team name — big and dramatic */}
       <motion.div
         initial={{ opacity: 0, x: align === 'left' ? -20 : 20 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.5, delay: 0.1 }}
-        className={`display font-black tracking-wide ${neon} text-2xl sm:text-4xl leading-tight max-w-full break-words`}
+        className={`display font-black tracking-wide ${neon} text-2xl sm:text-4xl leading-tight`}
       >
-        {name}
+        {align === 'left' ? 'Team A' : 'Team B'}
       </motion.div>
-
-      {/* Player roster */}
       <div className={`mt-1 flex flex-col gap-2 ${align === 'right' ? 'sm:items-end' : 'sm:items-start'} items-center w-full`}>
         {players.length === 0 ? (
           <div className="text-slate-500 text-sm">No players selected</div>
@@ -351,10 +331,10 @@ function PosterPlayer({ player, align, delay }) {
   );
 }
 
-function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
+function GameRow({ slot, value, onChange, onClear }) {
   const [scoreA, setScoreA] = useState(value?.scoreA ?? '');
   const [scoreB, setScoreB] = useState(value?.scoreB ?? '');
-  const winner = value?.winner; // 'A' | 'B' | undefined
+  const winner = value?.winner;
 
   function pickWinner(w) {
     onChange({
@@ -368,27 +348,17 @@ function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
   const bWon = winner === 'B';
 
   return (
-    <motion.div
-      layout
-      className={`relative panel overflow-hidden ${slot.warmup ? 'border-dashed' : ''}`}
-    >
-      {/* Winner-side glow */}
+    <motion.div layout className={`relative panel overflow-hidden ${slot.warmup ? 'border-dashed' : ''}`}>
       {aWon && (
         <motion.div
-          layoutId={`game-${slot.key}-glow`}
           className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'linear-gradient(90deg, rgba(245,130,32,0.18), transparent 55%)',
-          }}
+          style={{ background: 'linear-gradient(90deg, rgba(245,130,32,0.18), transparent 55%)' }}
         />
       )}
       {bWon && (
         <motion.div
-          layoutId={`game-${slot.key}-glow`}
           className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'linear-gradient(270deg, rgba(0,191,255,0.18), transparent 55%)',
-          }}
+          style={{ background: 'linear-gradient(270deg, rgba(0,191,255,0.18), transparent 55%)' }}
         />
       )}
 
@@ -410,7 +380,7 @@ function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
             )}
           </div>
           {value && (
-            <button onClick={onClear} className="btn-ghost text-xs px-2 py-1" title="Clear">
+            <button onClick={onClear} className="btn-ghost text-xs px-2 py-1">
               <X size={14} />
             </button>
           )}
@@ -419,7 +389,7 @@ function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
           <ScoreboardSide
             color="orange"
-            label={teamAName || 'Team A'}
+            label="Team A"
             score={scoreA}
             onScoreChange={setScoreA}
             onScoreBlur={() => value && pickWinner(value.winner)}
@@ -428,14 +398,12 @@ function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
             onClick={() => pickWinner('A')}
             align="left"
           />
-
           <div className="flex flex-col items-center gap-1 px-1">
             <span className="display text-xs font-bold text-slate-500 tracking-widest">VS</span>
           </div>
-
           <ScoreboardSide
             color="blue"
-            label={teamBName || 'Team B'}
+            label="Team B"
             score={scoreB}
             onScoreChange={setScoreB}
             onScoreBlur={() => value && pickWinner(value.winner)}
@@ -450,14 +418,10 @@ function GameRow({ slot, value, onChange, onClear, teamAName, teamBName }) {
   );
 }
 
-function ScoreboardSide({
-  color, label, score, onScoreChange, onScoreBlur,
-  won, lost, onClick, align,
-}) {
+function ScoreboardSide({ color, label, score, onScoreChange, onScoreBlur, won, lost, onClick, align }) {
   const isOrange = color === 'orange';
   const isLeft = align === 'left';
 
-  // Use full literal classnames (Tailwind cannot resolve dynamic concatenation)
   const wonShellClasses = isOrange
     ? 'bg-rl-orange/20 border-rl-orange/50 shadow-glow'
     : 'bg-rl-blue/20 border-rl-blue/50 shadow-glowBlue';
@@ -493,7 +457,6 @@ function ScoreboardSide({
           onClick={(e) => e.stopPropagation()}
           className={`w-12 sm:w-14 h-10 rounded-md bg-black/30 border border-white/10 text-center font-black display text-2xl tabular-nums focus:outline-none focus:ring-2 ${won ? wonScoreClasses : `text-slate-300 ${idleScoreClasses}`}`}
         />
-
         <div className={`flex-1 min-w-0 ${isLeft ? '' : 'text-right'}`}>
           <div className={`display text-xs font-bold tracking-[0.18em] uppercase truncate ${won ? wonAccentTextClasses : 'text-slate-400'}`}>
             {label}

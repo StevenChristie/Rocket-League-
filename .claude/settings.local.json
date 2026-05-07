@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/steph/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/2f06866c-3541-4885-827d-ae61bf9dda24/655ba020-1746-4899-8a57-c1e716f3f37f/skills/docx/**)",
+      "Bash(python scripts/office/unpack.py \"C:\\\\Users\\\\steph\\\\Downloads\\\\Rocket League Website.docx\" unpacked_rl/)",
+      "Bash(python3 -c ' *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\steph\\\\Documents\\\\Rocket League\\\\.claude\\\\worktrees\\\\funny-einstein-82f59f\" -Recurse -Force)",
+      "Bash(Select-Object FullName)",
+      "Bash(Sort-Object FullName)",
+      "Bash(find \"C:\\\\\\\\Users\\\\\\\\steph\\\\\\\\Documents\\\\\\\\Rocket League\\\\\\\\.claude\\\\\\\\worktrees\\\\\\\\funny-einstein-82f59f\" -type f)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)"
+    ]
+  }
+}
