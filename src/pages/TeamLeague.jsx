@@ -578,6 +578,15 @@ function DevPanel({ league, userId }) {
     finally { setBusy(false); }
   }
 
+  async function clearLeague() {
+    setBusy(true); setMsg('');
+    try {
+      await deleteDoc(doc(db, 'teamLeague', 'current'));
+      setMsg('✓ League cleared');
+    } catch (e) { setMsg('Error: ' + e.message); }
+    finally { setBusy(false); }
+  }
+
   async function cleanup() {
     setBusy(true); setMsg('');
     try {
@@ -609,6 +618,10 @@ function DevPanel({ league, userId }) {
         <button onClick={autoVote} disabled={busy || !league || league.status !== 'voting'}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 disabled:opacity-40 transition-colors">
           Cast all votes → me
+        </button>
+        <button onClick={clearLeague} disabled={busy}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-500 disabled:opacity-40 transition-colors">
+          Clear league
         </button>
         <button onClick={cleanup} disabled={busy}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-500 disabled:opacity-40 transition-colors">
