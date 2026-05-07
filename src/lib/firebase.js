@@ -169,3 +169,49 @@ export async function renamePlayer(playerId, newName) {
     updatedAt: serverTimestamp(),
   });
 }
+
+/**
+ * Delete all matches + sessions and reset every player's stats to zero.
+ * Used by the dev "Clear history" button.
+ */
+export async function resetAllData() {
+  if (!db) throw new Error('Firestore not available');
+
+  const STARTING_MMR_VAL = (await import('./ranks.js')).STARTING_MMR;
+
+  const [matchSnap, sessionSnap, playerSnap] = await Promise.all([
+    getDocs(collection(db, 'matches')),
+    getDocs(collection(db, 'sessions')),
+    getDocs(collection(db, 'players')),
+  ]);
+
+  // Firestore batches are limited to 500 ops — chunk if needed
+  const ops = [
+    ...matchSnap.docs.map((d) => ({ type: 'delete', ref: d.ref })),
+    ...sessionSnap.docs.map((d) => ({ type: 'delete', ref: d.ref })),
+    ...playerSnap.docs.map((d) => ({
+      type: 'update',
+      ref: d.ref,
+      data: {
+        mmr: STARTING_MMR_VAL,
+        peakMmr: STARTING_MMR_VAL,
+        wins: 0,
+        losses: 0,
+        currentStreak: 0,
+        bestStreak: 0,
+        gamesPlayed: 0,
+        updatedAt: serverTimestamp(),
+      },
+    })),
+  ];
+
+  for (let i = 0; i < ops.length; i += 499) {
+    const chunk = ops.slice(i, i + 499);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      if (op.type === 'delete') batch.delete(op.ref);
+      else batch.update(op.ref, op.data);
+    }
+    await batch.commit();
+  }
+}

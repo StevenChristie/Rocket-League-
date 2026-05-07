@@ -1,14 +1,28 @@
 import { motion } from 'framer-motion';
-import { Trophy, Coffee, Shield, Crown } from 'lucide-react';
-import { useMemo } from 'react';
+import { Trophy, Coffee, Shield, Crown, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useRecentMatches, useRecentSessions, usePlayers } from '../hooks/usePlayers.js';
+import { resetAllData } from '../lib/firebase.js';
 
 export default function History() {
   const { matches, loading: matchesLoading } = useRecentMatches(200);
   const { sessions, loading: sessionsLoading } = useRecentSessions(40);
   const { players } = usePlayers();
+  const [clearing, setClearing] = useState(false);
 
   const loading = matchesLoading || sessionsLoading;
+
+  async function handleClear() {
+    if (!confirm('This will delete ALL match history and reset everyone\'s stats to zero. Cannot be undone. Continue?')) return;
+    setClearing(true);
+    try {
+      await resetAllData();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setClearing(false);
+    }
+  }
 
   const playerById = useMemo(
     () => Object.fromEntries(players.map((p) => [p.id, p])),
@@ -34,9 +48,21 @@ export default function History() {
 
   return (
     <div className="space-y-6 pb-24 md:pb-10 max-w-3xl mx-auto">
-      <header>
-        <div className="label">Recent action</div>
-        <h1 className="display text-3xl sm:text-4xl font-black tracking-wide mt-1">Match History</h1>
+      <header className="flex items-end justify-between gap-4 flex-wrap">
+        <div>
+          <div className="label">Recent action</div>
+          <h1 className="display text-3xl sm:text-4xl font-black tracking-wide mt-1">Match History</h1>
+        </div>
+        {!loading && sessionGroups.length > 0 && (
+          <button
+            onClick={handleClear}
+            disabled={clearing}
+            className="btn-secondary text-sm text-slate-400 hover:text-red-400 hover:border-red-400/30 disabled:opacity-40"
+          >
+            <Trash2 size={14} />
+            {clearing ? 'Clearing…' : 'Clear all data'}
+          </button>
+        )}
       </header>
 
       {loading ? (

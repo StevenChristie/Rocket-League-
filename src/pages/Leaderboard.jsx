@@ -50,10 +50,12 @@ export default function Leaderboard() {
 
       {loading ? (
         <PodiumSkeleton />
-      ) : top3.length > 0 ? (
-        <Podium top3={top3} />
-      ) : (
+      ) : sorted.length === 0 ? (
         <Empty />
+      ) : sorted.length === 1 ? (
+        <SoloBanner player={sorted[0]} />
+      ) : (
+        <Podium top3={top3} />
       )}
 
       {top3.length > 0 && (
@@ -76,6 +78,93 @@ export default function Leaderboard() {
         </section>
       )}
     </div>
+  );
+}
+
+/* ---------- Solo banner (only player) ---------------------------------- */
+
+function SoloBanner({ player }) {
+  const r = rankFromMmr(player.mmr ?? 0);
+  const streak = player.currentStreak ?? 0;
+  const winRate =
+    (player.wins ?? 0) + (player.losses ?? 0) > 0
+      ? Math.round(((player.wins ?? 0) / ((player.wins ?? 0) + (player.losses ?? 0))) * 100)
+      : 0;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 200, damping: 24 }}
+      className="relative panel overflow-hidden p-8 sm:p-12"
+    >
+      {/* Background glow */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(60% 120% at 20% 50%, rgba(255,200,71,0.12), transparent 60%), radial-gradient(40% 80% at 80% 50%, rgba(245,130,32,0.08), transparent 60%)',
+        }}
+      />
+      <div
+        className="absolute display font-black select-none pointer-events-none text-rl-gold"
+        style={{ fontSize: '20rem', lineHeight: 1, opacity: 0.04, top: '-20%', right: '-5%' }}
+      >
+        1
+      </div>
+
+      <div className="relative flex flex-col sm:flex-row items-center sm:items-center gap-8">
+        {/* Badge */}
+        <div className="flex-shrink-0 relative">
+          <RankBadge mmr={player.mmr ?? 0} size="xl" showLabel={false} />
+          {streak >= 3 && (
+            <motion.div
+              className="absolute -top-1 -right-1 bg-rl-orange text-rl-navyDeep text-[10px] font-black display px-2 py-0.5 rounded-full flex items-center gap-1 shadow-glow"
+              animate={{ scale: [1, 1.08, 1] }}
+              transition={{ duration: 1.4, repeat: Infinity }}
+            >
+              <Flame size={10} /> {streak}
+            </motion.div>
+          )}
+        </div>
+
+        {/* Identity */}
+        <div className="flex-1 text-center sm:text-left">
+          <div className="label flex items-center gap-1.5 justify-center sm:justify-start">
+            <Crown size={12} className="text-rl-gold" /> Champion
+          </div>
+          <h2 className="display text-4xl sm:text-5xl font-black tracking-wide mt-1 text-white">
+            {player.displayName}
+          </h2>
+          {player.username && (
+            <div className="text-slate-400 text-sm mt-0.5">@{player.username}</div>
+          )}
+          <div className="text-base mt-2 font-semibold" style={{ color: r.tier.color }}>
+            {r.fullName}
+          </div>
+          <div className="mt-3 hidden sm:block max-w-xs">
+            <MmrBar mmr={player.mmr ?? 0} />
+          </div>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-shrink-0">
+          {[
+            { label: 'MMR', value: Math.round(player.mmr ?? 0), highlight: true },
+            { label: 'Wins', value: player.wins ?? 0 },
+            { label: 'W/L', value: `${player.wins ?? 0}–${player.losses ?? 0}` },
+            { label: 'Win Rate', value: `${winRate}%` },
+          ].map(({ label, value, highlight }) => (
+            <div key={label} className="glass-soft px-4 py-3 text-center rounded-xl">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
+              <div className={`display text-2xl font-black tabular-nums mt-0.5 ${highlight ? 'neon-orange' : 'text-white'}`}>
+                {value}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </motion.div>
   );
 }
 

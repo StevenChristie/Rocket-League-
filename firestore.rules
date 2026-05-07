@@ -37,18 +37,19 @@ service cloud.firestore {
       );
     }
 
-    // Matches — immutable after creation
+    // Matches
     match /matches/{matchId} {
       allow read: if signedIn();
       allow create: if signedIn();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if signedIn();
     }
 
-    // Sessions — closeable (update allowed) but not deleteable
+    // Sessions
     match /sessions/{sessionId} {
       allow read: if signedIn();
       allow create, update: if signedIn();
-      allow delete: if false;
+      allow delete: if signedIn();
     }
 
     // Team league — single config doc, anyone signed in can read/write
