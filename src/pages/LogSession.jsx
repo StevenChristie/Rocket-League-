@@ -10,7 +10,7 @@ import SessionSetupModal from '../components/SessionSetupModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
 import { rankFromMmr } from '../lib/ranks.js';
 
-// 1 warmup + best-of-5 (first to 3 wins the match).
+// 1 warmup + first to 3 game-wins takes the match.
 const SLOTS = [
   { key: 'warmup', label: 'Game 1 — Warmup', warmup: true },
   { key: 'g1',     label: 'Game 2', warmup: false },
@@ -107,7 +107,7 @@ export default function LogSession() {
             Log tonight's matches
           </h1>
           <p className="text-slate-400 mt-1 text-sm">
-            1 warmup + best-of-3. Warmup is logged but doesn't affect rank.
+            1 warmup + first to 3 wins takes the match. Warmup doesn't affect rank.
           </p>
         </header>
 

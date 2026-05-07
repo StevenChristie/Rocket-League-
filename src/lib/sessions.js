@@ -1,4 +1,4 @@
-// Session = the night's 4-game block (1 warmup + best of 3).
+// Session = the night's block (1 warmup + games until a team reaches 3 wins).
 // Match = a single game within a session.
 // Wins drive MMR; goals are recorded for posterity but don't change rank.
 

@@ -29,7 +29,7 @@ export default function TeamLeague() {
             <span className="text-white">LEAGUE</span>
           </h1>
           <p className="text-slate-400 mt-2 text-sm">
-            First to {WIN_TARGET} match wins takes the title. Each match = best-of-3 session.
+            First to {WIN_TARGET} match wins takes the title. A match = first to 3 game wins in a session.
           </p>
         </div>
         <button onClick={() => setShowConfig(true)} className="btn-secondary text-sm">

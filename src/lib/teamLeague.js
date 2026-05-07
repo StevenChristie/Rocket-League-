@@ -1,6 +1,6 @@
 // Team league — Premier League-style.
 // One "current" league doc. First team to WIN_TARGET match wins wins the league.
-// A match win = winning 3 games in a single session (best-of-3).
+// A match win = being first to 3 game wins in a single session.
 // League winner is recorded in leagueHistory, then the doc resets.
 
 import {

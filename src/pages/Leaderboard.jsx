@@ -40,7 +40,7 @@ export default function Leaderboard() {
             <span className="text-white">LADDER</span>
           </h1>
           <p className="text-slate-400 mt-2 max-w-xl">
-            2v2 best-of-3, MMR per match win. Climb from Bronze I to Supersonic Legend.
+            2v2 · first to 3 wins takes the match · MMR per game win · Bronze I to Supersonic Legend.
           </p>
         </div>
         <Link to="/log" className="btn-primary">
