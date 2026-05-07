@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Trophy, Plus, History, LogOut, Rocket } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -13,17 +13,15 @@ export default function Layout({ children }) {
       <div className="app-shell min-h-full">
         <Header user={user} signOut={signOut} />
         <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          {/* Per-route fade-in (key forces remount), no exit animation */}
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: 'easeOut' }}
+          >
+            {children}
+          </motion.div>
         </main>
         <BottomNav />
       </div>

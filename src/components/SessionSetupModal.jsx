@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Swords, UserPlus, X, Check } from 'lucide-react';
-import { createManualPlayer } from '../lib/firebase.js';
-import { useAuth } from '../context/AuthContext.jsx';
+import { Swords, X, Check } from 'lucide-react';
 
 /**
- * Setup modal — appears as soon as you open Log Session.
- * Captures team names + 2 players per side. Lets you add a guest player inline.
- * Submits a single config object back to the parent.
+ * Setup modal — pick the four players for tonight.
+ * Teams are always labelled "Team A" and "Team B" (no custom names).
+ * Player creation lives elsewhere (friend requests).
  */
 export default function SessionSetupModal({
   initial,
@@ -15,14 +13,8 @@ export default function SessionSetupModal({
   onConfirm,
   onClose,
 }) {
-  const { user } = useAuth();
   const [teamA, setTeamA] = useState(initial?.teamA ?? ['', '']);
   const [teamB, setTeamB] = useState(initial?.teamB ?? ['', '']);
-  const [teamAName, setTeamAName] = useState(initial?.teamAName ?? '');
-  const [teamBName, setTeamBName] = useState(initial?.teamBName ?? '');
-  const [adding, setAdding] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [error, setError] = useState('');
 
   const allChosen = teamA.every(Boolean) && teamB.every(Boolean);
   const allUnique = new Set([...teamA, ...teamB].filter(Boolean)).size === 4;
@@ -33,29 +25,9 @@ export default function SessionSetupModal({
     else setTeamB((t) => t.map((v, i) => (i === idx ? value : v)));
   }
 
-  async function quickAdd(e) {
-    e?.preventDefault();
-    if (!newName.trim()) return;
-    setAdding(true);
-    setError('');
-    try {
-      await createManualPlayer({ displayName: newName, createdBy: user?.uid });
-      setNewName('');
-    } catch (err) {
-      setError(err.message || 'Could not add player');
-    } finally {
-      setAdding(false);
-    }
-  }
-
   function confirm() {
     if (!ready) return;
-    onConfirm({
-      teamA,
-      teamB,
-      teamAName: teamAName.trim(),
-      teamBName: teamBName.trim(),
-    });
+    onConfirm({ teamA, teamB });
   }
 
   return (
@@ -92,7 +64,7 @@ export default function SessionSetupModal({
                 Set up the matchup
               </h2>
               <p className="text-sm text-slate-400">
-                Pick team names and the four players. You can edit this any time.
+                Choose the four players. First team to 3 wins the match.
               </p>
             </div>
           </div>
@@ -102,8 +74,6 @@ export default function SessionSetupModal({
               color="orange"
               title="Team A"
               team={teamA}
-              teamName={teamAName}
-              onTeamNameChange={setTeamAName}
               onChange={(i, v) => setSlot('A', i, v)}
               players={players}
               exclude={teamB}
@@ -112,8 +82,6 @@ export default function SessionSetupModal({
               color="blue"
               title="Team B"
               team={teamB}
-              teamName={teamBName}
-              onTeamNameChange={setTeamBName}
               onChange={(i, v) => setSlot('B', i, v)}
               players={players}
               exclude={teamA}
@@ -125,34 +93,6 @@ export default function SessionSetupModal({
               Each player can only be on one team.
             </p>
           )}
-
-          <div className="mt-5 glass-soft p-3 sm:p-4">
-            <div className="flex items-center justify-between mb-2">
-              <div className="label flex items-center gap-1.5">
-                <UserPlus size={12} /> Add a guest player
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {players.length} in roster
-              </span>
-            </div>
-            <form onSubmit={quickAdd} className="flex gap-2">
-              <input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="Friend's name"
-                maxLength={32}
-                className="input flex-1"
-              />
-              <button
-                type="submit"
-                disabled={!newName.trim() || adding}
-                className="btn-secondary disabled:opacity-40"
-              >
-                {adding ? 'Adding…' : 'Add'}
-              </button>
-            </form>
-            {error && <p className="text-rl-orange text-xs mt-2">{error}</p>}
-          </div>
 
           <div className="flex justify-between items-center gap-2 mt-6">
             <button onClick={onClose} className="btn-secondary">
@@ -173,18 +113,8 @@ export default function SessionSetupModal({
   );
 }
 
-function TeamColumn({
-  color,
-  title,
-  team,
-  teamName,
-  onTeamNameChange,
-  onChange,
-  players,
-  exclude,
-}) {
+function TeamColumn({ color, title, team, onChange, players, exclude }) {
   const titleClass = color === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
-  const placeholder = color === 'orange' ? 'e.g. The Warriors' : 'e.g. Smash Bros';
 
   return (
     <div className="glass-soft p-4">
@@ -193,18 +123,6 @@ function TeamColumn({
         <span className="label">2 players</span>
       </div>
 
-      <label className="label block mb-1.5">
-        Team name <span className="text-slate-500 normal-case tracking-normal">(optional)</span>
-      </label>
-      <input
-        value={teamName}
-        onChange={(e) => onTeamNameChange(e.target.value)}
-        placeholder={placeholder}
-        maxLength={32}
-        className="input mb-3"
-      />
-
-      <label className="label block mb-1.5">Players</label>
       <div className="space-y-2">
         {[0, 1].map((i) => (
           <select
@@ -221,7 +139,6 @@ function TeamColumn({
               .map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.displayName} · {Math.round(p.mmr ?? 0)} MMR
-                  {p.kind === 'manual' ? ' · guest' : ''}
                 </option>
               ))}
           </select>

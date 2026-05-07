@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { Check, Pencil, Sparkles, Swords, Users, X } from 'lucide-react';
 import { usePlayers } from '../hooks/usePlayers.js';
@@ -10,11 +10,14 @@ import SessionSetupModal from '../components/SessionSetupModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
 import { rankFromMmr } from '../lib/ranks.js';
 
+// 1 warmup + best-of-5 (first to 3 wins the match).
 const SLOTS = [
   { key: 'warmup', label: 'Game 1 — Warmup', warmup: true },
-  { key: 'g1',     label: 'Game 2 — Match 1', warmup: false },
-  { key: 'g2',     label: 'Game 3 — Match 2', warmup: false },
-  { key: 'g3',     label: 'Game 4 — Match 3 (if needed)', warmup: false, optional: true },
+  { key: 'g1',     label: 'Game 2', warmup: false },
+  { key: 'g2',     label: 'Game 3', warmup: false },
+  { key: 'g3',     label: 'Game 4', warmup: false },
+  { key: 'g4',     label: 'Game 5 (if needed)', warmup: false, optional: true },
+  { key: 'g5',     label: 'Game 6 (if needed)', warmup: false, optional: true },
 ];
 
 export default function LogSession() {
@@ -24,8 +27,9 @@ export default function LogSession() {
 
   // Matchup config — set via SessionSetupModal
   const [matchup, setMatchup] = useState(null);
-  // The modal opens automatically on mount and stays open until matchup is locked in.
-  const [setupOpen, setSetupOpen] = useState(true);
+  // Modal is opened explicitly by the user — keeps the empty state always visible
+  // first so the page never appears blank.
+  const [setupOpen, setSetupOpen] = useState(false);
 
   const [results, setResults] = useState({}); // key -> { winner, scoreA, scoreB }
   const [submitting, setSubmitting] = useState(false);
@@ -45,11 +49,7 @@ export default function LogSession() {
     if (!user || !matchup) return;
     setSubmitting(true);
     try {
-      const sessionId = await createSession({
-        createdBy: user.uid,
-        teamAName: matchup.teamAName,
-        teamBName: matchup.teamBName,
-      });
+      const sessionId = await createSession({ createdBy: user.uid });
       let lastRankChange = null;
 
       for (const slot of SLOTS) {
@@ -59,8 +59,6 @@ export default function LogSession() {
           sessionId,
           teamA: matchup.teamA,
           teamB: matchup.teamB,
-          teamAName: matchup.teamAName || null,
-          teamBName: matchup.teamBName || null,
           winner: r.winner,
           scoreA: r.scoreA,
           scoreB: r.scoreB,
