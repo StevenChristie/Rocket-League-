@@ -294,71 +294,39 @@ export default function LogMatchModal({ league, playerById, onClose, onDone }) {
                   </div>
                 </div>
 
-                {/* ── Team buttons + player stats ── */}
-                <div className="flex-1 px-5 pb-2 min-h-0 overflow-hidden flex flex-col gap-2">
-                  {/* Team buttons — shrink when stats grid is visible */}
-                  <div
-                    className="relative overflow-hidden transition-all duration-300 ease-in-out"
-                    style={result
-                      ? { height: '112px', flexShrink: 0 }
-                      : { flex: '1 1 0', minHeight: 0 }}
-                  >
-                    <AnimatePresence mode="wait" custom={dir}>
-                      <motion.div
-                        key={step}
-                        custom={dir}
-                        variants={slideVariants}
-                        initial="enter"
-                        animate="center"
-                        exit="exit"
-                        transition={{ duration: 0.18, ease: 'easeInOut' }}
-                        className="flex gap-3 h-full relative"
-                      >
-                        <TeamButton
-                          color="orange" label="Team A" names={aNames}
-                          won={result?.winner === 'A'} lost={result?.winner === 'B'}
-                          advancing={advancing && result?.winner === 'A'}
-                          compact={!!result}
-                          onClick={() => result?.winner === 'A' ? clearPick() : pickWinner('A')}
-                        />
-                        {/* VS badge */}
-                        <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center z-10 pointer-events-none">
-                          <div className="w-7 h-7 rounded-full flex items-center justify-center"
-                            style={{ background: '#0a1628', border: '1px solid rgba(255,255,255,0.08)' }}>
-                            <span className="text-[9px] font-black tracking-widest text-slate-500">VS</span>
-                          </div>
+                {/* ── Team buttons ── */}
+                <div className="flex-1 px-5 pb-3 min-h-0 overflow-hidden">
+                  <AnimatePresence mode="wait" custom={dir}>
+                    <motion.div
+                      key={step}
+                      custom={dir}
+                      variants={slideVariants}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      transition={{ duration: 0.18, ease: 'easeInOut' }}
+                      className="flex gap-3 h-full relative"
+                    >
+                      <TeamButton
+                        color="orange" label="Team A" names={aNames}
+                        won={result?.winner === 'A'} lost={result?.winner === 'B'}
+                        advancing={advancing && result?.winner === 'A'}
+                        onClick={() => result?.winner === 'A' ? clearPick() : pickWinner('A')}
+                      />
+                      {/* VS badge */}
+                      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center z-10 pointer-events-none">
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center"
+                          style={{ background: '#0a1628', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <span className="text-[9px] font-black tracking-widest text-slate-500">VS</span>
                         </div>
-                        <TeamButton
-                          color="blue" label="Team B" names={bNames}
-                          won={result?.winner === 'B'} lost={result?.winner === 'A'}
-                          advancing={advancing && result?.winner === 'B'}
-                          compact={!!result}
-                          onClick={() => result?.winner === 'B' ? clearPick() : pickWinner('B')}
-                        />
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-
-                  {/* Player stats grid — appears after winner picked */}
-                  <AnimatePresence>
-                    {result && (
-                      <motion.div
-                        key="player-stats"
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 4 }}
-                        transition={{ duration: 0.2 }}
-                        className="flex-1 min-h-0 overflow-y-auto"
-                      >
-                        <PlayerStatsGrid
-                          teamA={teamA}
-                          teamB={teamB}
-                          playerById={playerById}
-                          stats={playerStats[slot.key] || {}}
-                          onUpdate={(uid, stat, val) => updatePlayerStat(uid, stat, val)}
-                        />
-                      </motion.div>
-                    )}
+                      </div>
+                      <TeamButton
+                        color="blue" label="Team B" names={bNames}
+                        won={result?.winner === 'B'} lost={result?.winner === 'A'}
+                        advancing={advancing && result?.winner === 'B'}
+                        onClick={() => result?.winner === 'B' ? clearPick() : pickWinner('B')}
+                      />
+                    </motion.div>
                   </AnimatePresence>
                 </div>
 
