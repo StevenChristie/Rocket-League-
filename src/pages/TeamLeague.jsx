@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Shield, Crown, Settings, Check, Swords, RotateCcw,
@@ -18,6 +19,7 @@ import {
 
 export default function TeamLeague() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { league, loading } = useTeamLeague();
   const { players } = usePlayers();
   const [showConfig, setShowConfig] = useState(false);

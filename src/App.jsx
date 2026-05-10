@@ -5,6 +5,7 @@ import Leaderboard from './pages/Leaderboard.jsx';
 import History from './pages/History.jsx';
 import Friends from './pages/Friends.jsx';
 import TeamLeague from './pages/TeamLeague.jsx';
+import LogStats from './pages/LogStats.jsx';
 import Layout from './components/Layout.jsx';
 import UsernameSetup from './components/UsernameSetup.jsx';
 
@@ -42,6 +43,7 @@ function AppRoutes() {
         <Route path="/history" element={<History />} />
         <Route path="/friends" element={<Friends />} />
         <Route path="/league" element={<TeamLeague />} />
+        <Route path="/log-stats" element={<LogStats />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

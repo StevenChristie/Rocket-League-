@@ -65,24 +65,27 @@ export async function recordMatch({
       const losers  = winner === 'A' ? teamB : teamA;
 
       for (const uid of winners) {
-        const p = players[uid].data || {};
+        const p  = players[uid].data || {};
+        const ps = playerStats?.[uid] || {};
         const newMmr = (p.mmr ?? 0) + delta;
         const peak = Math.max(p.peakMmr ?? newMmr, newMmr);
         const streak = (p.currentStreak ?? 0) >= 0 ? (p.currentStreak ?? 0) + 1 : 1;
         const bestStreak = Math.max(p.bestStreak ?? 0, streak);
         rankChanges[uid] = detectRankChange(p.mmr ?? 0, newMmr);
         tx.update(players[uid].ref, {
-          mmr: newMmr,
-          peakMmr: peak,
+          mmr: newMmr, peakMmr: peak,
           wins: (p.wins ?? 0) + 1,
           gamesPlayed: (p.gamesPlayed ?? 0) + 1,
-          currentStreak: streak,
-          bestStreak,
+          currentStreak: streak, bestStreak,
+          goals:   (p.goals   ?? 0) + (ps.goals   ?? 0),
+          assists: (p.assists ?? 0) + (ps.assists ?? 0),
+          saves:   (p.saves   ?? 0) + (ps.saves   ?? 0),
           updatedAt: serverTimestamp(),
         });
       }
       for (const uid of losers) {
-        const p = players[uid].data || {};
+        const p  = players[uid].data || {};
+        const ps = playerStats?.[uid] || {};
         const newMmr = Math.max(0, (p.mmr ?? 0) - delta);
         const streak = (p.currentStreak ?? 0) <= 0 ? (p.currentStreak ?? 0) - 1 : -1;
         rankChanges[uid] = detectRankChange(p.mmr ?? 0, newMmr);
@@ -91,6 +94,9 @@ export async function recordMatch({
           losses: (p.losses ?? 0) + 1,
           gamesPlayed: (p.gamesPlayed ?? 0) + 1,
           currentStreak: streak,
+          goals:   (p.goals   ?? 0) + (ps.goals   ?? 0),
+          assists: (p.assists ?? 0) + (ps.assists ?? 0),
+          saves:   (p.saves   ?? 0) + (ps.saves   ?? 0),
           updatedAt: serverTimestamp(),
         });
       }
