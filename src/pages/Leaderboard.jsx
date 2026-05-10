@@ -43,8 +43,8 @@ export default function Leaderboard() {
             2v2 · first to 3 wins takes the match · MMR per game win · Bronze I to Supersonic Legend.
           </p>
         </div>
-        <Link to="/log" className="btn-primary">
-          <Trophy size={16} /> Log session
+        <Link to="/league" className="btn-primary">
+          <Trophy size={16} /> Go to League
         </Link>
       </motion.header>
 
@@ -86,10 +86,13 @@ export default function Leaderboard() {
 function SoloBanner({ player }) {
   const r = rankFromMmr(player.mmr ?? 0);
   const streak = player.currentStreak ?? 0;
-  const winRate =
-    (player.wins ?? 0) + (player.losses ?? 0) > 0
-      ? Math.round(((player.wins ?? 0) / ((player.wins ?? 0) + (player.losses ?? 0))) * 100)
-      : 0;
+  const mw = player.matchWins   ?? 0;
+  const ml = player.matchLosses ?? 0;
+  const winRate = mw + ml > 0 ? Math.round((mw / (mw + ml)) * 100) : 0;
+  const gp = player.gamesPlayed ?? 0;
+  const avgGoals   = gp > 0 ? ((player.goals   ?? 0) / gp).toFixed(1) : '–';
+  const avgAssists = gp > 0 ? ((player.assists ?? 0) / gp).toFixed(1) : '–';
+  const avgSaves   = gp > 0 ? ((player.saves   ?? 0) / gp).toFixed(1) : '–';
 
   return (
     <motion.div
@@ -148,20 +151,36 @@ function SoloBanner({ player }) {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-shrink-0">
-          {[
-            { label: 'MMR', value: Math.round(player.mmr ?? 0), highlight: true },
-            { label: 'Wins', value: player.wins ?? 0 },
-            { label: 'W/L', value: `${player.wins ?? 0}–${player.losses ?? 0}` },
-            { label: 'Win Rate', value: `${winRate}%` },
-          ].map(({ label, value, highlight }) => (
-            <div key={label} className="glass-soft px-4 py-3 text-center rounded-xl">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
-              <div className={`display text-2xl font-black tabular-nums mt-0.5 ${highlight ? 'neon-orange' : 'text-white'}`}>
-                {value}
+        <div className="flex flex-col gap-3 flex-shrink-0">
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { label: 'MMR', value: Math.round(player.mmr ?? 0), highlight: true },
+              { label: 'W/L', value: `${mw}–${ml}` },
+              { label: 'Win Rate', value: `${winRate}%` },
+            ].map(({ label, value, highlight }) => (
+              <div key={label} className="glass-soft px-4 py-3 text-center rounded-xl">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
+                <div className={`display text-2xl font-black tabular-nums mt-0.5 ${highlight ? 'neon-orange' : 'text-white'}`}>
+                  {value}
+                </div>
               </div>
+            ))}
+          </div>
+          {gp > 0 && (
+            <div className="grid grid-cols-3 gap-3">
+              {[
+                { label: 'Goals', value: avgGoals, color: 'text-rl-orange' },
+                { label: 'Assists', value: avgAssists, color: 'text-slate-300' },
+                { label: 'Saves', value: avgSaves, color: 'text-rl-blue' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="glass-soft px-4 py-2 text-center rounded-xl">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
+                  <div className={`display text-xl font-black tabular-nums mt-0.5 ${color}`}>{value}</div>
+                  <div className="text-[9px] text-slate-600 mt-0.5">avg/game</div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       </div>
     </motion.div>
@@ -244,7 +263,7 @@ function PodiumCard({ player, place }) {
 
       <div className="relative mt-auto w-full grid grid-cols-3 gap-2 pt-4">
         <PodiumStat label="MMR" value={Math.round(player.mmr ?? 0)} highlight={isFirst} />
-        <PodiumStat label="Wins" value={player.wins ?? 0} />
+        <PodiumStat label="Wins" value={player.matchWins ?? 0} />
         <PodiumStat label="Peak" value={Math.round(player.peakMmr ?? player.mmr ?? 0)} />
       </div>
     </motion.div>
@@ -266,13 +285,19 @@ function PodiumStat({ label, value, highlight }) {
 
 function PlayerRow({ player, rank }) {
   const r = rankFromMmr(player.mmr ?? 0);
-  const winRate =
-    (player.wins ?? 0) + (player.losses ?? 0) > 0
-      ? Math.round(((player.wins ?? 0) / ((player.wins ?? 0) + (player.losses ?? 0))) * 100)
-      : 0;
+  const mw = player.matchWins   ?? 0;
+  const ml = player.matchLosses ?? 0;
+  const winRate = mw + ml > 0 ? Math.round((mw / (mw + ml)) * 100) : 0;
+
+  const gp = player.gamesPlayed ?? 0;
+  const avgGoals   = gp > 0 ? (player.goals   ?? 0) / gp : null;
+  const avgAssists = gp > 0 ? (player.assists ?? 0) / gp : null;
+  const avgSaves   = gp > 0 ? (player.saves   ?? 0) / gp : null;
+  const hasStats = avgGoals !== null && (player.goals || player.assists || player.saves);
 
   const streak = player.currentStreak ?? 0;
-  const StreakIcon = streak > 0 ? ChevronUp : streak < 0 ? ChevronDown : null;
+  const isHot  = streak > 0;
+  const isCold = streak < 0;
 
   return (
     <motion.li
@@ -303,14 +328,12 @@ function PlayerRow({ player, rank }) {
             <span className="text-[10px] text-slate-500">@{player.username}</span>
           )}
           {streak !== 0 && (
-            <span
-              className={`text-xs flex items-center gap-0.5 px-1.5 py-0.5 rounded font-bold ${
-                streak > 0
-                  ? 'bg-rl-orange/15 text-rl-orange'
-                  : 'bg-slate-500/15 text-slate-400'
-              }`}
-            >
-              {StreakIcon && <StreakIcon size={12} />}
+            <span className={`text-xs flex items-center gap-0.5 px-1.5 py-0.5 rounded font-bold ${
+              isHot  ? 'bg-green-500/15 text-green-400' :
+              isCold ? 'bg-red-500/15   text-red-400'   : ''
+            }`}>
+              {isHot  && <ChevronUp   size={12} />}
+              {isCold && <ChevronDown size={12} />}
               {Math.abs(streak)}
               {streak >= 3 && <Flame size={11} className="ml-0.5" />}
             </span>
@@ -319,17 +342,27 @@ function PlayerRow({ player, rank }) {
         <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
           <span className="font-semibold" style={{ color: r.tier.color }}>{r.fullName}</span>
           <span className="text-slate-600">·</span>
-          <span className="tabular-nums">{player.wins ?? 0}W – {player.losses ?? 0}L</span>
-          <span className="hidden sm:inline text-slate-600">·</span>
-          <span className="hidden sm:inline tabular-nums">{winRate}% WR</span>
+          <span className="tabular-nums">{mw}W – {ml}L · {winRate}% WR</span>
         </div>
+        {hasStats && (
+          <div className="flex items-center gap-2 mt-1">
+            <StatPill label="G" value={avgGoals} color="orange" />
+            <StatPill label="A" value={avgAssists} color="slate" />
+            <StatPill label="S" value={avgSaves} color="blue" />
+            <span className="text-[10px] text-slate-700">avg/game</span>
+          </div>
+        )}
         <div className="mt-2 hidden sm:block">
           <MmrBar mmr={player.mmr ?? 0} />
         </div>
       </div>
 
-      <div className="hidden sm:flex flex-col items-end pr-1">
-        <div className="display text-2xl font-black tabular-nums">{Math.round(player.mmr ?? 0)}</div>
+      <div className="hidden sm:flex flex-col items-end gap-0.5 pr-1">
+        <div className="flex items-center gap-1.5">
+          {isHot  && <ChevronUp   size={16} className="text-green-400" />}
+          {isCold && <ChevronDown size={16} className="text-red-400"   />}
+          <span className="display text-2xl font-black tabular-nums">{Math.round(player.mmr ?? 0)}</span>
+        </div>
         <div className="label flex items-center gap-1">
           <TrendingUp size={11} /> MMR
         </div>
@@ -339,6 +372,19 @@ function PlayerRow({ player, rank }) {
 }
 
 /* ---------- States ----------------------------------------------------- */
+
+function StatPill({ label, value, color }) {
+  const colorClass =
+    color === 'orange' ? 'text-rl-orange' :
+    color === 'blue'   ? 'text-rl-blue'   :
+                         'text-slate-300';
+  return (
+    <span className="flex items-center gap-0.5 text-[10px] font-bold">
+      <span className="text-slate-600">{label}</span>
+      <span className={`tabular-nums ${colorClass}`}>{value.toFixed(1)}</span>
+    </span>
+  );
+}
 
 function PodiumSkeleton() {
   return (
@@ -353,8 +399,8 @@ function PodiumSkeleton() {
 function Empty() {
   return (
     <div className="panel py-16 px-6 text-center">
-      <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center text-rl-navyDeep shadow-glow">
-        <Trophy size={28} />
+      <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-white/[0.06] border border-white/[0.10] flex items-center justify-center">
+        <Trophy size={28} className="text-rl-orange" />
       </div>
       <div className="display text-3xl font-black neon-white">No players yet</div>
       <p className="text-slate-400 mt-2 max-w-md mx-auto">

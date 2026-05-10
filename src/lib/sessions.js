@@ -12,6 +12,7 @@ import {
   addDoc,
   serverTimestamp,
   runTransaction,
+  increment,
 } from './firebase.js';
 
 import { applyMatchResult, detectRankChange } from './ranks.js';
@@ -34,6 +35,7 @@ export async function recordMatch({
   scoreB,
   isWarmup,
   loggedBy,
+  playerStats, // optional: { [uid]: { goals, assists, saves } }
 }) {
   if (!db) throw new Error('Firestore not available');
 
@@ -111,6 +113,7 @@ export async function recordMatch({
       scoreB: Number.isFinite(scoreB) ? scoreB : null,
       isWarmup: !!isWarmup,
       mmrDelta,
+      playerStats: playerStats || null,
       loggedBy: loggedBy || null,
       createdAt: serverTimestamp(),
     });
@@ -121,10 +124,13 @@ export async function recordMatch({
   return result;
 }
 
-export async function createSession({ createdBy }) {
+export async function createSession({ createdBy, leagueId, teamA, teamB }) {
   if (!db) throw new Error('Firestore not available');
   const ref = await addDoc(collection(db, 'sessions'), {
     createdBy: createdBy || null,
+    leagueId: leagueId || null,
+    teamA: teamA || null,
+    teamB: teamB || null,
     createdAt: serverTimestamp(),
     closed: false,
     matchWinner: null,
@@ -148,6 +154,15 @@ export async function closeSession({ sessionId, teamA, teamB, teamAGameWins, tea
     teamBGameWins,
     closed: true,
   });
+
+  // Increment match-level W/L counters on each player
+  if (matchWinner) {
+    const winners = matchWinner === 'A' ? teamA : teamB;
+    const losers  = matchWinner === 'A' ? teamB : teamA;
+    const winUpdates  = winners.map((uid) => updateDoc(doc(db, 'players', uid), { matchWins:   increment(1), updatedAt: serverTimestamp() }));
+    const lossUpdates = losers.map((uid)  => updateDoc(doc(db, 'players', uid), { matchLosses: increment(1), updatedAt: serverTimestamp() }));
+    await Promise.all([...winUpdates, ...lossUpdates]);
+  }
 
   // Check if these teams match the league config and propagate the match win
   if (matchWinner) {

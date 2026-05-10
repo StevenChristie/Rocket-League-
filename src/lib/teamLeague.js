@@ -1,5 +1,5 @@
 // Team league: setup → voting → active → completed
-// First team to WIN_TARGET match wins takes the title.
+// The team with the most match wins after MATCH_LIMIT total matches takes the title.
 
 import {
   db,
@@ -12,7 +12,7 @@ import {
   onSnapshot,
 } from './firebase.js';
 
-export const WIN_TARGET = 15;
+export const MATCH_LIMIT = 15; // total matches per league season
 
 export async function getLeague() {
   if (!db) return null;
@@ -20,11 +20,22 @@ export async function getLeague() {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
+function genLeagueId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
 // Create or reconfigure — resets to setup phase
 export async function configureLeague({ teamA, teamB, createdBy }) {
   if (!db) throw new Error('Firestore not available');
   const existing = await getLeague();
+  // Keep leagueId if we're just editing teams during setup; generate fresh one otherwise
+  const leagueId =
+    existing?.status === 'setup' && existing?.leagueId
+      ? existing.leagueId
+      : genLeagueId();
   await setDoc(doc(db, 'teamLeague', 'current'), {
+    leagueId,
     status: 'setup',
     createdBy: createdBy || null,
     createdAt: existing?.createdAt || serverTimestamp(),
@@ -77,7 +88,7 @@ export async function castVote({ voterUid, nomineeUid }) {
   });
 }
 
-// Record a match win; if WIN_TARGET reached, sets status to 'completed'
+// Record a match win; if MATCH_LIMIT total matches reached, sets status to 'completed'
 export async function recordLeagueMatch(winner) {
   if (!db) throw new Error('Firestore not available');
   return runTransaction(db, async (tx) => {
@@ -89,16 +100,20 @@ export async function recordLeagueMatch(winner) {
 
     const aWins = (data.teamAMatchWins || 0) + (winner === 'A' ? 1 : 0);
     const bWins = (data.teamBMatchWins || 0) + (winner === 'B' ? 1 : 0);
-    const leagueWinner = aWins >= WIN_TARGET ? 'A' : bWins >= WIN_TARGET ? 'B' : null;
+    const totalMatches = aWins + bWins;
+    const leagueWinner = totalMatches >= MATCH_LIMIT
+      ? (aWins > bWins ? 'A' : bWins > aWins ? 'B' : null) // null = draw (shouldn't happen with odd MATCH_LIMIT)
+      : null;
 
     if (leagueWinner) {
       const entry = {
+        leagueId: data.leagueId || null,
         winner: leagueWinner,
         teamA: data.teamA,
         teamB: data.teamB,
         teamAMatchWins: aWins,
         teamBMatchWins: bWins,
-        completedAt: serverTimestamp(),
+        completedAt: new Date(),
       };
       tx.update(ref, {
         status: 'completed',

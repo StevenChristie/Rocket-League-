@@ -24,6 +24,7 @@ import {
   getDocs,
   limit,
   writeBatch,
+  increment,
 } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -80,6 +81,7 @@ export {
   getDocs,
   limit,
   writeBatch,
+  increment,
 };
 
 // ---- Player profile management ----
@@ -103,9 +105,14 @@ export async function ensurePlayerDoc(user) {
       peakMmr: STARTING_MMR,
       wins: 0,
       losses: 0,
+      matchWins: 0,
+      matchLosses: 0,
       currentStreak: 0,
       bestStreak: 0,
       gamesPlayed: 0,
+      goals: 0,
+      assists: 0,
+      saves: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -171,6 +178,65 @@ export async function renamePlayer(playerId, newName) {
 }
 
 /**
+ * Archive the current season's stats, then wipe matches/sessions and reset
+ * every player back to Bronze I. The archived snapshot is saved to the
+ * 'seasons' collection so history isn't lost.
+ */
+export async function resetSeason({ label } = {}) {
+  if (!db) throw new Error('Firestore not available');
+
+  const STARTING_MMR_VAL = (await import('./ranks.js')).STARTING_MMR;
+
+  const [playerSnap, matchSnap, sessionSnap] = await Promise.all([
+    getDocs(collection(db, 'players')),
+    getDocs(collection(db, 'matches')),
+    getDocs(collection(db, 'sessions')),
+  ]);
+
+  // 1. Archive a snapshot of all player stats for this season
+  await addDoc(collection(db, 'seasons'), {
+    label: label || `Season — ${new Date().toLocaleDateString()}`,
+    archivedAt: serverTimestamp(),
+    players: playerSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+  });
+
+  // 2. Delete all matches & sessions, reset all player stats
+  const ops = [
+    ...matchSnap.docs.map((d) => ({ type: 'delete', ref: d.ref })),
+    ...sessionSnap.docs.map((d) => ({ type: 'delete', ref: d.ref })),
+    ...playerSnap.docs.map((d) => ({
+      type: 'update',
+      ref: d.ref,
+      data: {
+        mmr: STARTING_MMR_VAL,
+        peakMmr: STARTING_MMR_VAL,
+        wins: 0,
+        losses: 0,
+        matchWins: 0,
+        matchLosses: 0,
+        currentStreak: 0,
+        bestStreak: 0,
+        gamesPlayed: 0,
+        goals: 0,
+        assists: 0,
+        saves: 0,
+        updatedAt: serverTimestamp(),
+      },
+    })),
+  ];
+
+  for (let i = 0; i < ops.length; i += 499) {
+    const chunk = ops.slice(i, i + 499);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      if (op.type === 'delete') batch.delete(op.ref);
+      else batch.update(op.ref, op.data);
+    }
+    await batch.commit();
+  }
+}
+
+/**
  * Delete all matches + sessions and reset every player's stats to zero.
  * Used by the dev "Clear history" button.
  */
@@ -197,9 +263,14 @@ export async function resetAllData() {
         peakMmr: STARTING_MMR_VAL,
         wins: 0,
         losses: 0,
+        matchWins: 0,
+        matchLosses: 0,
         currentStreak: 0,
         bestStreak: 0,
         gamesPlayed: 0,
+        goals: 0,
+        assists: 0,
+        saves: 0,
         updatedAt: serverTimestamp(),
       },
     })),

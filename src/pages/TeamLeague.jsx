@@ -1,18 +1,19 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Shield, Crown, Settings, Check, Swords, RotateCcw,
-  Star, ClipboardList, Vote, Users2,
+  ClipboardList, Vote, Users2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTeamLeague } from '../hooks/useTeamLeague.js';
 import { usePlayers } from '../hooks/usePlayers.js';
-import { configureLeague, openVoting, castVote, WIN_TARGET } from '../lib/teamLeague.js';
+import { configureLeague, openVoting, castVote, MATCH_LIMIT } from '../lib/teamLeague.js';
+import { resetSeason } from '../lib/firebase.js';
 import LogMatchModal from '../components/LogMatchModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
 import {
   db, doc, setDoc, updateDoc, deleteDoc, addDoc, collection,
-  serverTimestamp, getDocs, where, query,
+  serverTimestamp, getDocs, where, query, onSnapshot,
 } from '../lib/firebase.js';
 
 export default function TeamLeague() {
@@ -21,6 +22,7 @@ export default function TeamLeague() {
   const { players } = usePlayers();
   const [showConfig, setShowConfig] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [showResetSeason, setShowResetSeason] = useState(false);
   const [votingError, setVotingError] = useState('');
 
   const playerById = useMemo(
@@ -51,7 +53,7 @@ export default function TeamLeague() {
   const canConfigure = !status || status === 'setup' || status === 'completed';
 
   return (
-    <div className="space-y-8 pb-24 md:pb-10 max-w-3xl mx-auto">
+    <div className="space-y-8 pb-24 md:pb-10 max-w-5xl mx-auto">
       {/* ── Header ── */}
       <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
@@ -77,11 +79,6 @@ export default function TeamLeague() {
           {status === 'setup' && (
             <button onClick={handleOpenVoting} className="btn-primary text-sm">
               <Vote size={15} /> Open voting
-            </button>
-          )}
-          {status === 'active' && isOfficial && (
-            <button onClick={() => setShowLog(true)} className="btn-primary">
-              <ClipboardList size={16} /> Log match
             </button>
           )}
         </div>
@@ -122,6 +119,7 @@ export default function TeamLeague() {
           league={league}
           playerById={playerById}
           onNewLeague={() => setShowConfig(true)}
+          onResetSeason={() => setShowResetSeason(true)}
         />
       )}
 
@@ -151,6 +149,9 @@ export default function TeamLeague() {
             onClose={() => setShowLog(false)}
             onDone={() => setShowLog(false)}
           />
+        )}
+        {showResetSeason && (
+          <ResetSeasonModal onClose={() => setShowResetSeason(false)} />
         )}
       </AnimatePresence>
     </div>
@@ -265,59 +266,197 @@ function VotingPhase({ league, playerById, userId, isInLeague, myVote, voteCount
 /* Phase: Active                                             */
 /* ────────────────────────────────────────────────────────── */
 
+// Shared responsive grid for all table rows + header
+const TABLE_GRID =
+  'grid-cols-[2rem_1fr_2.5rem_2.5rem_2.5rem_3rem] sm:grid-cols-[2.5rem_1fr_3rem_3rem_3rem_9rem_3.5rem]';
+
 function ActivePhase({ league, playerById, isOfficial, officialPlayer, onLog }) {
   const { teamA = [], teamB = [], teamAMatchWins = 0, teamBMatchWins = 0 } = league;
 
+  // Live last-5 form for the current league
+  const [recentSessions, setRecentSessions] = useState([]);
+  useEffect(() => {
+    if (!league?.leagueId || !db) return;
+    const q = query(collection(db, 'sessions'), where('leagueId', '==', league.leagueId));
+    return onSnapshot(q, (snap) => {
+      setRecentSessions(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((s) => s.closed && s.matchWinner)
+          .sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0))
+          .slice(0, 5)
+      );
+    });
+  }, [league?.leagueId]);
+
+  // oldest→newest for left-to-right display (matches PL style)
+  const aForm = [...recentSessions].reverse().map((s) => (s.matchWinner === 'A' ? 'W' : 'L'));
+  const bForm = [...recentSessions].reverse().map((s) => (s.matchWinner === 'B' ? 'W' : 'L'));
+
   const rows = [
-    { label: 'Team A', color: 'orange', players: teamA, wins: teamAMatchWins, losses: teamBMatchWins, pts: teamAMatchWins * 3 },
-    { label: 'Team B', color: 'blue',   players: teamB, wins: teamBMatchWins, losses: teamAMatchWins, pts: teamBMatchWins * 3 },
+    { label: 'Team A', color: 'orange', players: teamA, wins: teamAMatchWins, losses: teamBMatchWins, pts: teamAMatchWins * 3, form: aForm },
+    { label: 'Team B', color: 'blue',   players: teamB, wins: teamBMatchWins, losses: teamAMatchWins, pts: teamBMatchWins * 3, form: bForm },
   ].sort((a, b) => b.wins - a.wins);
 
+  const leader = rows[0];
+  const trailer = rows[1];
+  const gapLabel = leader.wins === trailer.wins
+    ? 'Level on wins'
+    : `${leader.label} leads by ${leader.wins - trailer.wins}`;
+
   return (
-    <div className="space-y-5">
-      {/* Official banner */}
-      <div className="glass-soft p-4 rounded-xl flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-rl-orange/15 flex items-center justify-center flex-shrink-0">
-          <Crown size={16} className="text-rl-orange" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Match Official</div>
-          <div className="font-bold truncate">{officialPlayer?.displayName || '…'}</div>
-        </div>
-        {isOfficial ? (
-          <button onClick={onLog} className="btn-primary text-sm flex-shrink-0">
-            <ClipboardList size={15} /> Log match
-          </button>
-        ) : (
-          <span className="text-xs text-slate-500 flex-shrink-0">Logs all matches</span>
-        )}
-      </div>
+    <div className="space-y-3">
 
-      {/* Standings */}
+      {/* ── Main league table ── */}
       <div className="glass overflow-hidden">
-        <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-x-4 px-4 py-2 border-b border-white/5 text-[10px] uppercase tracking-[0.2em] text-slate-500 font-bold">
-          <span>#</span><span>Team</span>
-          <span className="text-center">MP</span>
-          <span className="text-center">W</span>
-          <span className="text-center">L</span>
-          <span className="text-center text-rl-orange">Pts</span>
+
+        {/* Table header bar — title left, column labels right-aligned to match grid */}
+        <div className="relative overflow-hidden border-b border-white/[0.07]">
+          <div className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(135deg, rgba(255,255,255,0.04) 0%, transparent 55%)' }} />
+          <div className={`relative grid ${TABLE_GRID} gap-x-3 px-4 py-5 items-end`}>
+            {/* # col — empty */}
+            <div />
+            {/* Club col — title + subtitle */}
+            <div>
+              <div className="display font-black text-2xl sm:text-3xl tracking-[0.12em] text-white uppercase leading-none">
+                League Table
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1.5 uppercase tracking-[0.28em]">
+                Season 1 · Most points after {MATCH_LIMIT} matches
+              </div>
+            </div>
+            {/* MP */}
+            <div className="text-center text-[10px] uppercase tracking-[0.22em] font-bold text-slate-500 pb-0.5">MP</div>
+            {/* W */}
+            <div className="text-center text-[10px] uppercase tracking-[0.22em] font-bold text-green-600 pb-0.5">W</div>
+            {/* L */}
+            <div className="text-center text-[10px] uppercase tracking-[0.22em] font-bold text-red-700 pb-0.5">L</div>
+            {/* Last 5 */}
+            <div className="hidden sm:block text-center text-[10px] uppercase tracking-[0.22em] font-bold text-slate-500 pb-0.5">Last 5</div>
+            {/* Pts */}
+            <div className="text-center text-[10px] uppercase tracking-[0.22em] font-bold text-rl-orange pb-0.5">Pts</div>
+          </div>
         </div>
-        {rows.map((row, idx) => (
-          <StandingsRow key={row.label} row={row} pos={idx + 1}
-            playerById={playerById}
-            isLeader={idx === 0 && row.wins > rows[1]?.wins} />
-        ))}
+
+        {/* Rows */}
+        {rows.map((row, idx) => {
+          const isFirst = idx === 0 && row.wins > rows[1]?.wins;
+          const accentBar = row.color === 'orange' ? 'bg-rl-orange' : 'bg-rl-blue';
+          const accentText = row.color === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
+          const accentGlow = row.color === 'orange' ? 'neon-orange' : 'neon-blue';
+          const pct = Math.min((row.wins / MATCH_LIMIT) * 100, 100);
+          const mp = row.wins + row.losses;
+
+          return (
+            <motion.div
+              key={row.label}
+              layout
+              className="relative border-b border-white/[0.04] last:border-0"
+            >
+              {/* Left colour stripe — gradient fade top/bottom */}
+              <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${accentBar}`}
+                style={{ opacity: 0.9 }} />
+
+              {/* Row background glow */}
+              <div className="absolute inset-0 pointer-events-none"
+                style={{ background: row.color === 'orange'
+                  ? `linear-gradient(90deg, rgba(245,130,32,${isFirst ? '0.10' : '0.04'}) 0%, transparent 55%)`
+                  : `linear-gradient(90deg, rgba(0,191,255,${isFirst ? '0.10' : '0.04'}) 0%, transparent 55%)` }} />
+
+              <div className={`relative grid ${TABLE_GRID} gap-x-3 px-4 py-6 items-center`}>
+
+                {/* Position badge */}
+                <div className="flex items-center justify-center">
+                  {isFirst ? (
+                    <div className="w-9 h-9 rounded-xl bg-rl-gold/20 border border-rl-gold/30 flex items-center justify-center">
+                      <Crown size={16} className="text-rl-gold" />
+                    </div>
+                  ) : (
+                    <span className="display font-black text-3xl text-slate-700 tabular-nums">{idx + 1}</span>
+                  )}
+                </div>
+
+                {/* Club info */}
+                <div className="min-w-0 pr-3">
+                  <div className={`display font-black text-2xl sm:text-3xl tracking-wide leading-none ${accentText} ${isFirst ? accentGlow : ''}`}>
+                    {row.label}
+                  </div>
+                  <div className="text-sm text-slate-400 mt-1.5 leading-snug font-medium">
+                    {row.players.map((uid) => playerById[uid]?.displayName || '…').join(' & ')}
+                  </div>
+                  {/* Progress bar */}
+                  <div className="mt-3 flex items-center gap-2.5">
+                    <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                      <motion.div
+                        className={`h-full rounded-full ${accentBar}`}
+                        style={{ boxShadow: row.color === 'orange'
+                          ? '0 0 6px rgba(245,130,32,0.6)'
+                          : '0 0 6px rgba(0,191,255,0.6)' }}
+                        initial={{ width: 0 }}
+                        animate={{ width: `${pct}%` }}
+                        transition={{ duration: 1, ease: 'easeOut' }}
+                      />
+                    </div>
+                    <span className="text-xs text-slate-500 tabular-nums flex-shrink-0 font-semibold">
+                      {row.wins} / {MATCH_LIMIT}
+                    </span>
+                  </div>
+                </div>
+
+                {/* MP */}
+                <div className="text-center">
+                  <span className="text-lg text-slate-400 tabular-nums font-bold">{mp}</span>
+                </div>
+
+                {/* W */}
+                <div className="text-center">
+                  <span className="text-lg font-black text-green-400 tabular-nums">{row.wins}</span>
+                </div>
+
+                {/* L */}
+                <div className="text-center">
+                  <span className="text-lg text-red-500/70 tabular-nums font-bold">{row.losses}</span>
+                </div>
+
+                {/* Last 5 */}
+                <div className="hidden sm:flex items-center justify-center gap-1.5">
+                  <FormDots results={row.form} />
+                </div>
+
+                {/* Pts — dominant number */}
+                <div className="text-center">
+                  <span className={`display font-black text-4xl tabular-nums leading-none ${accentText} ${isFirst ? accentGlow : ''}`}>
+                    {row.pts}
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          );
+        })}
+
+        {/* Match official footer */}
+        <div className="px-4 py-4 border-t border-white/[0.07] flex items-center justify-between gap-3"
+          style={{ background: 'rgba(255,255,255,0.018)' }}>
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-rl-orange/15 border border-rl-orange/20 flex items-center justify-center flex-shrink-0">
+              <Crown size={14} className="text-rl-orange" />
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold leading-none">Match Official</div>
+              <div className="font-bold text-base mt-0.5 text-slate-200">{officialPlayer?.displayName || '…'}</div>
+            </div>
+          </div>
+          {isOfficial ? (
+            <button onClick={onLog} className="btn-primary">
+              <ClipboardList size={16} /> Log match
+            </button>
+          ) : (
+            <span className="text-sm text-slate-500">Logs all matches</span>
+          )}
+        </div>
       </div>
 
-      {/* Progress bars */}
-      <div className="grid sm:grid-cols-2 gap-3">
-        {rows.map((row) => <ProgressCard key={row.label} row={row} target={WIN_TARGET} />)}
-      </div>
-
-      {/* History */}
-      {(league.leagueHistory ?? []).length > 0 && (
-        <LeagueHistory history={league.leagueHistory} playerById={playerById} />
-      )}
     </div>
   );
 }
@@ -326,9 +465,9 @@ function ActivePhase({ league, playerById, isOfficial, officialPlayer, onLog }) 
 /* Phase: Completed                                          */
 /* ────────────────────────────────────────────────────────── */
 
-function CompletedPhase({ league, playerById, onNewLeague }) {
+function CompletedPhase({ league, playerById, onNewLeague, onResetSeason }) {
   const { teamA = [], teamB = [], teamAMatchWins = 0, teamBMatchWins = 0 } = league;
-  const winner = teamAMatchWins >= WIN_TARGET ? 'A' : 'B';
+  const winner = teamAMatchWins >= teamBMatchWins ? 'A' : 'B';
   const winningTeam = winner === 'A' ? teamA : teamB;
   const winnerColor = winner === 'A' ? 'text-rl-orange neon-orange' : 'text-rl-blue neon-blue';
 
@@ -355,16 +494,111 @@ function CompletedPhase({ league, playerById, onNewLeague }) {
         <div className="text-slate-500 text-sm mt-1 tabular-nums">
           Final: {teamAMatchWins}–{teamBMatchWins}
         </div>
-        <button onClick={onNewLeague} className="btn-primary mt-6 mx-auto">
-          <Users2 size={16} /> Start new league
-        </button>
+        <div className="flex items-center justify-center gap-3 mt-6 flex-wrap">
+          <button onClick={onNewLeague} className="btn-primary">
+            <Users2 size={16} /> New league
+          </button>
+          <button onClick={onResetSeason} className="btn-secondary">
+            <RotateCcw size={15} /> Reset season
+          </button>
+        </div>
       </motion.div>
-
-      {/* History */}
-      {(league.leagueHistory ?? []).length > 0 && (
-        <LeagueHistory history={league.leagueHistory} playerById={playerById} />
-      )}
     </div>
+  );
+}
+
+/* ── Reset Season Modal ── */
+
+function ResetSeasonModal({ onClose }) {
+  const [label, setLabel] = useState(`Season — ${new Date().toLocaleDateString()}`);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleReset() {
+    setBusy(true);
+    setError('');
+    try {
+      await resetSeason({ label });
+      setDone(true);
+    } catch (e) {
+      setError(e.message || 'Failed to reset');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        className="relative w-full max-w-md glass p-6 sm:p-8"
+        initial={{ scale: 0.92, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95 }}
+        transition={{ type: 'spring', stiffness: 240, damping: 22 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {done ? (
+          <div className="text-center py-4">
+            <motion.div
+              initial={{ scale: 0.4 }}
+              animate={{ scale: 1 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+              className="w-14 h-14 rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center mx-auto mb-4"
+            >
+              <Check size={24} className="text-green-400" />
+            </motion.div>
+            <h2 className="display text-xl font-black">Season archived!</h2>
+            <p className="text-slate-400 text-sm mt-1">All stats reset to Bronze I. Fresh start.</p>
+            <button onClick={onClose} className="btn-primary mt-6 mx-auto">Done</button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 mb-6">
+              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
+                <RotateCcw size={18} className="text-red-400" />
+              </div>
+              <div>
+                <h2 className="display text-xl font-black tracking-wide">Reset Season</h2>
+                <p className="text-sm text-slate-400">Archive stats and start fresh.</p>
+              </div>
+            </div>
+
+            <div className="glass-soft p-3 rounded-xl mb-5 text-sm text-slate-300 space-y-1">
+              <p>✓ Current player stats saved to season archive</p>
+              <p>✓ All MMR reset to Bronze I</p>
+              <p>✓ Match & session history cleared</p>
+              <p className="text-slate-500 text-xs mt-2">This cannot be undone — the archive is read-only.</p>
+            </div>
+
+            <div className="mb-5">
+              <label className="text-xs text-slate-500 uppercase tracking-widest font-bold mb-1.5 block">Season label</label>
+              <input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                className="input w-full"
+                placeholder="Season 1"
+              />
+            </div>
+
+            {error && <p className="text-red-400 text-sm mb-4">{error}</p>}
+
+            <div className="flex justify-between gap-3">
+              <button onClick={onClose} className="btn-secondary">Cancel</button>
+              <button
+                onClick={handleReset}
+                disabled={busy || !label.trim()}
+                className="bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30 px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {busy ? 'Archiving…' : <><RotateCcw size={14} /> Reset season</>}
+              </button>
+            </div>
+          </>
+        )}
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -414,88 +648,36 @@ function TeamCard({ color, label, players, playerById, compact }) {
   );
 }
 
-function StandingsRow({ row, pos, playerById, isLeader }) {
-  const neon = row.color === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
-  const mp = row.wins + row.losses;
-  return (
-    <motion.div layout className="grid grid-cols-[auto_1fr_auto_auto_auto_auto] gap-x-4 items-center px-4 py-4 border-b border-white/[0.04] last:border-0">
-      <div className={`w-7 text-center display font-black text-xl ${pos === 1 ? neon : 'text-slate-600'}`}>
-        {pos === 1 && isLeader ? <Crown size={18} className={neon} /> : pos}
-      </div>
-      <div>
-        <div className={`display font-bold tracking-wide ${neon}`}>{row.label}</div>
-        <div className="text-xs text-slate-400 mt-0.5">
-          {row.players.map((uid) => playerById[uid]?.displayName || '…').join(' & ')}
-        </div>
-      </div>
-      <div className="text-center tabular-nums text-sm text-slate-400">{mp}</div>
-      <div className="text-center tabular-nums text-sm font-bold text-green-400">{row.wins}</div>
-      <div className="text-center tabular-nums text-sm text-slate-500">{row.losses}</div>
-      <div className={`text-center tabular-nums text-sm font-black display ${neon}`}>{row.pts}</div>
-    </motion.div>
-  );
-}
 
-function ProgressCard({ row, target }) {
-  const pct = Math.min((row.wins / target) * 100, 100);
-  const bg = row.color === 'orange' ? 'bg-rl-orange' : 'bg-rl-blue';
-  const txt = row.color === 'orange' ? 'text-rl-orange neon-orange' : 'text-rl-blue neon-blue';
+function FormDots({ results }) {
   return (
-    <div className="glass-soft p-4">
-      <div className="flex items-center justify-between mb-2">
-        <span className={`display font-bold text-sm ${txt}`}>{row.label}</span>
-        <span className="text-xs text-slate-400 tabular-nums">{row.wins} / {target} wins</span>
-      </div>
-      <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
-        <motion.div className={`h-full rounded-full ${bg}`}
-          initial={{ width: 0 }} animate={{ width: `${pct}%` }}
-          transition={{ duration: 0.8, ease: 'easeOut' }} />
-      </div>
-      <div className="text-xs text-slate-500 mt-1.5 tabular-nums">
-        {target - row.wins} more {target - row.wins === 1 ? 'win' : 'wins'} needed
-      </div>
-    </div>
-  );
-}
-
-function LeagueHistory({ history, playerById }) {
-  return (
-    <section className="space-y-3">
-      <h2 className="display text-sm font-bold tracking-[0.3em] text-slate-400 uppercase flex items-center gap-2">
-        <Star size={13} className="text-rl-gold" /> League History
-      </h2>
-      <ul className="space-y-2">
-        {[...history].reverse().map((entry, idx) => {
-          const winningTeam = entry.winner === 'A' ? entry.teamA : entry.teamB;
-          const score = entry.winner === 'A'
-            ? `${entry.teamAMatchWins}–${entry.teamBMatchWins}`
-            : `${entry.teamBMatchWins}–${entry.teamAMatchWins}`;
+    <>
+      {Array.from({ length: 5 }).map((_, i) => {
+        const r = results[i];
+        if (!r) {
           return (
-            <motion.li key={idx} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.04 }}
-              className="glass-soft p-3 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-rl-gold/20 flex items-center justify-center flex-shrink-0">
-                <Trophy size={16} className="text-rl-gold" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-bold flex items-center gap-1.5 text-sm">
-                  <Crown size={11} className="text-rl-gold" />
-                  Team {entry.winner} won the league
-                </div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  {winningTeam?.map((uid) => playerById[uid]?.displayName || '…').join(' & ')} · Final: {score}
-                </div>
-              </div>
-              {entry.completedAt?.toDate && (
-                <span className="text-xs text-slate-500 hidden sm:block flex-shrink-0">
-                  {entry.completedAt.toDate().toLocaleDateString()}
-                </span>
-              )}
-            </motion.li>
+            <span key={i}
+              className="w-7 h-7 rounded-full border border-white/[0.10] bg-white/[0.03]" />
           );
-        })}
-      </ul>
-    </section>
+        }
+        const isW = r === 'W';
+        return (
+          <motion.span
+            key={i}
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 20 }}
+            className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black ${
+              isW
+                ? 'bg-green-500 text-white shadow-[0_0_10px_rgba(34,197,94,0.55)]'
+                : 'bg-red-500   text-white shadow-[0_0_10px_rgba(239,68,68,0.50)]'
+            }`}
+          >
+            {r}
+          </motion.span>
+        );
+      })}
+    </>
   );
 }
 
@@ -595,17 +777,21 @@ function DevPanel({ league, userId, onClear }) {
     if (!league || league.status !== 'active') { setMsg('League must be active to declare a winner'); return; }
     setBusy(true); setMsg('');
     try {
+      const aWins = 8;
+      const bWins = MATCH_LIMIT - aWins; // 7 — total = 15, Team A wins
       const entry = {
+        leagueId: league.leagueId || null,
         winner: 'A',
         teamA: league.teamA,
         teamB: league.teamB,
-        teamAMatchWins: WIN_TARGET,
-        teamBMatchWins: league.teamBMatchWins || 0,
-        completedAt: serverTimestamp(),
+        teamAMatchWins: aWins,
+        teamBMatchWins: bWins,
+        completedAt: new Date(),
       };
       await updateDoc(doc(db, 'teamLeague', 'current'), {
         status: 'completed',
-        teamAMatchWins: WIN_TARGET,
+        teamAMatchWins: aWins,
+        teamBMatchWins: bWins,
         leagueHistory: [...(league.leagueHistory || []), entry],
       });
       setMsg('✓ Team A declared winner');

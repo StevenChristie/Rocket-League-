@@ -9,7 +9,7 @@ service cloud.firestore {
     // Players — Google-auth users own their own doc; anyone signed in can update MMR
     match /players/{playerId} {
       allow read: if signedIn();
-      allow create: if signedIn() && request.auth.uid == playerId;
+      allow create: if signedIn();
       allow update: if signedIn();
       allow delete: if false;
     }
@@ -55,8 +55,7 @@ service cloud.firestore {
     // Team league — single config doc, anyone signed in can read/write
     match /teamLeague/{docId} {
       allow read: if signedIn();
-      allow create, update: if signedIn();
-      allow delete: if false;
+      allow create, update, delete: if signedIn();
     }
   }
 }

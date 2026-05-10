@@ -40,9 +40,9 @@ export default function Login() {
           initial={{ rotate: -180, scale: 0 }}
           animate={{ rotate: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 200, damping: 15, delay: 0.2 }}
-          className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-rl-orange to-rl-blue flex items-center justify-center shadow-glow mb-6"
+          className="mx-auto w-16 h-16 rounded-2xl bg-rl-navyDeep border border-rl-orange/40 flex items-center justify-center mb-6"
         >
-          <Rocket size={28} className="text-rl-navyDeep" />
+          <Rocket size={28} className="text-rl-orange" />
         </motion.div>
 
         <h1 className="display text-3xl sm:text-4xl font-black text-center tracking-wider">
