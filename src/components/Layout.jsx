@@ -135,11 +135,11 @@ function BottomNav({ uid }) {
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-xl bg-rl-navyDeep/85 border-t border-white/5">
       <div className="grid grid-cols-5 max-w-lg mx-auto">
-        <BottomLink to="/" icon={<Trophy size={20} />} label="Ladder" />
-        <BottomLink to="/league" icon={<Shield size={20} />} label="League" />
-        <BottomLink to="/stats" icon={<BarChart2 size={20} />} label="Stats" />
-        <BottomLink to="/history" icon={<History size={20} />} label="History" />
-        <BottomLink to="/friends" icon={<Users size={20} />} label="Friends" badge={pendingCount} />
+        <BottomLink to="/" icon={<Trophy size={18} />} label="Ladder" />
+        <BottomLink to="/league" icon={<Shield size={18} />} label="League" />
+        <BottomLink to="/stats" icon={<BarChart2 size={18} />} label="Stats" />
+        <BottomLink to="/history" icon={<History size={18} />} label="History" />
+        <BottomLink to="/friends" icon={<Users size={18} />} label="Friends" badge={pendingCount} />
       </div>
     </nav>
   );
@@ -151,7 +151,7 @@ function BottomLink({ to, icon, label, badge }) {
       to={to}
       end={to === '/'}
       className={({ isActive }) =>
-        `relative flex flex-col items-center gap-0.5 py-2.5 text-xs font-medium ${
+        `relative flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${
           isActive ? 'text-rl-orange' : 'text-slate-400'
         }`
       }

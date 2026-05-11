@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Sparkles, X, ChevronRight, ChevronLeft } from 'lucide-react';
+import { Check, Sparkles, X, ChevronRight, ChevronLeft, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { createSession, recordMatch, closeSession } from '../lib/sessions.js';
 import { detectRankChange } from '../lib/ranks.js';
@@ -667,9 +667,9 @@ function ResultsView({ players, teamA, teamB, onDone, onRematch }) {
           <button
             onClick={onRematch}
             className="btn-secondary flex-shrink-0"
-            title="Play again with same teams"
+            title="Play again with the same teams"
           >
-            <Sparkles size={15} /> Rematch
+            <RotateCcw size={14} /> Rematch
           </button>
         )}
         <button onClick={onDone} className="btn-primary flex-1 justify-center">

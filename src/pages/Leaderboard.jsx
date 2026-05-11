@@ -3,7 +3,7 @@ import {
   Crown, Flame, Trophy, TrendingUp, ChevronUp, ChevronDown, Sparkles, Swords, Clock,
 } from 'lucide-react';
 import { useMemo, useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
 import RankBadge from '../components/RankBadge.jsx';
@@ -290,6 +290,7 @@ function PodiumStat({ label, value, highlight }) {
 /* ---------- Player row -------------------------------------------------- */
 
 function PlayerRow({ player, rank }) {
+  const navigate = useNavigate();
   const r = rankFromMmr(player.mmr ?? 0);
   const mw = player.matchWins   ?? 0;
   const ml = player.matchLosses ?? 0;
@@ -312,9 +313,9 @@ function PlayerRow({ player, rank }) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ type: 'spring', stiffness: 220, damping: 28 }}
-      className="panel p-3 sm:p-4 flex items-center gap-3 sm:gap-4 hover:border-white/20 transition-colors cursor-pointer relative"
+      className="panel p-3 sm:p-4 flex items-center gap-3 sm:gap-4 hover:border-white/20 transition-colors cursor-pointer"
+      onClick={() => navigate(`/player/${player.id}`)}
     >
-      <Link to={`/player/${player.id}`} className="absolute inset-0" aria-label={`View ${player.displayName}'s profile`} />
       <div className="w-10 sm:w-12 text-center">
         <div className={`display font-black text-2xl sm:text-3xl tabular-nums ${
           rank === 1 ? 'text-rl-gold neon-white' :
