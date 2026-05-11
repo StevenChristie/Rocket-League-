@@ -25,27 +25,73 @@ function genLeagueId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
-// Create or reconfigure — resets to setup phase
-export async function configureLeague({ teamA, teamB, createdBy }) {
+// Send invites and move to 'inviting' phase.
+// invites: { [uid]: 'A' | 'B' }
+export async function configureLeague({ invites, createdBy }) {
   if (!db) throw new Error('Firestore not available');
   const existing = await getLeague();
-  // Keep leagueId if we're just editing teams during setup; generate fresh one otherwise
   const leagueId =
-    existing?.status === 'setup' && existing?.leagueId
+    existing?.status === 'inviting' && existing?.leagueId
       ? existing.leagueId
       : genLeagueId();
+
+  const inviteStatus = {};
+  Object.entries(invites).forEach(([uid, team]) => {
+    inviteStatus[uid] = { team, status: 'pending' };
+  });
+
   await setDoc(doc(db, 'teamLeague', 'current'), {
     leagueId,
-    status: 'setup',
+    status: 'inviting',
     createdBy: createdBy || null,
     createdAt: existing?.createdAt || serverTimestamp(),
-    teamA,
-    teamB,
+    inviteStatus,
+    teamA: [],
+    teamB: [],
     matchOfficialVotes: {},
     matchOfficial: null,
     teamAMatchWins: 0,
     teamBMatchWins: 0,
     leagueHistory: existing?.leagueHistory ?? [],
+  });
+}
+
+// Accept or decline a league invite.
+// When all 4 players have accepted, auto-advances status → 'setup'.
+export async function respondToLeagueInvite({ uid, response }) {
+  if (!db) throw new Error('Firestore not available');
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'teamLeague', 'current');
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('No league found');
+    const data = snap.data();
+    if (data.status !== 'inviting') throw new Error('League is not in inviting phase');
+
+    const invite = data.inviteStatus?.[uid];
+    if (!invite) throw new Error('You were not invited to this league');
+
+    const newInviteStatus = {
+      ...data.inviteStatus,
+      [uid]: { ...invite, status: response },
+    };
+
+    const entries = Object.entries(newInviteStatus);
+    const allAccepted = entries.length >= 4 && entries.every(([, v]) => v.status === 'accepted');
+
+    if (allAccepted) {
+      const teamA = entries.filter(([, v]) => v.team === 'A').map(([u]) => u);
+      const teamB = entries.filter(([, v]) => v.team === 'B').map(([u]) => u);
+      tx.update(ref, {
+        inviteStatus: newInviteStatus,
+        teamA,
+        teamB,
+        status: 'setup',
+      });
+      return { advanced: true };
+    }
+
+    tx.update(ref, { inviteStatus: newInviteStatus });
+    return { advanced: false };
   });
 }
 

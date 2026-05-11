@@ -14,6 +14,11 @@ import { useEffect, useRef } from 'react';
 
 const NOTIFICATIONS = {
   // previous → next
+  'inviting→setup': {
+    title: '✅ All players confirmed!',
+    body: 'Everyone accepted. Head to the League page to open voting.',
+    tag: 'rl-all-accepted',
+  },
   'setup→voting': {
     title: '🗳️ Voting is open!',
     body: 'Head to the League page and vote for your match official.',
@@ -60,29 +65,42 @@ async function requestAndNotify({ title, body, tag }) {
   new Notification(title, { body, tag, icon: '/favicon.svg' });
 }
 
-export function useLeagueNotifications(league) {
-  const prevStatusRef = useRef(undefined); // undefined = first render
+export function useLeagueNotifications(league, uid) {
+  const prevStatusRef = useRef(undefined);
+  const prevInviteRef = useRef(undefined);
 
+  // Phase-change notifications
   useEffect(() => {
     const status = league?.status ?? null;
-
-    // Skip first render — we don't know yet if this is a new event
     if (prevStatusRef.current === undefined) {
       prevStatusRef.current = status;
       return;
     }
-
     const prev = prevStatusRef.current;
     prevStatusRef.current = status;
-
     if (prev === status) return;
-
-    const key = `${prev}→${status}`;
-    const spec = NOTIFICATIONS[key];
-    if (spec) {
-      requestAndNotify(spec);
-    }
+    const spec = NOTIFICATIONS[`${prev}→${status}`];
+    if (spec) requestAndNotify(spec);
   }, [league?.status]);
+
+  // Invite notification — fires when this user's invite first appears as 'pending'
+  useEffect(() => {
+    if (!uid) return;
+    const inviteStatus = league?.inviteStatus?.[uid]?.status ?? null;
+    if (prevInviteRef.current === undefined) {
+      prevInviteRef.current = inviteStatus;
+      return;
+    }
+    const prev = prevInviteRef.current;
+    prevInviteRef.current = inviteStatus;
+    if (prev !== null || inviteStatus !== 'pending') return;
+    const team = league?.inviteStatus?.[uid]?.team;
+    requestAndNotify({
+      title: '🏟️ League invite!',
+      body: `You've been invited to join Team ${team} in the friend league.`,
+      tag: 'rl-league-invite',
+    });
+  }, [league?.inviteStatus?.[uid]?.status, uid]);
 }
 
 /**

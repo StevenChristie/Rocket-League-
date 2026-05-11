@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTeamLeague } from '../hooks/useTeamLeague.js';
 import { usePlayers } from '../hooks/usePlayers.js';
-import { configureLeague, openVoting, castVote, MATCH_LIMIT } from '../lib/teamLeague.js';
+import { configureLeague, openVoting, castVote, respondToLeagueInvite, MATCH_LIMIT } from '../lib/teamLeague.js';
 import { resetSeason } from '../lib/firebase.js';
 import { useLeagueNotifications, requestNotificationPermission } from '../hooks/useLeagueNotifications.js';
 import LogMatchModal from '../components/LogMatchModal.jsx';
@@ -28,8 +28,8 @@ export default function TeamLeague() {
   const [showResetSeason, setShowResetSeason] = useState(false);
   const [votingError, setVotingError] = useState('');
 
-  // Phase-change notifications
-  useLeagueNotifications(league);
+  // Phase-change + invite notifications
+  useLeagueNotifications(league, user?.uid);
   const [notifPerm, setNotifPerm] = useState(
     () => ('Notification' in window ? Notification.permission : 'unsupported')
   );
@@ -48,6 +48,8 @@ export default function TeamLeague() {
   const isOfficial = user?.uid && league?.matchOfficial === user.uid;
   const myVote = league?.matchOfficialVotes?.[user?.uid];
   const voteCount = Object.keys(league?.matchOfficialVotes || {}).length;
+  const isAdmin = user?.uid && league?.createdBy === user.uid;
+  const [inviteError, setInviteError] = useState('');
 
   async function handleOpenVoting() {
     try { await openVoting(); } catch (e) { alert(e.message); }
@@ -60,10 +62,16 @@ export default function TeamLeague() {
     catch (e) { setVotingError(e.message); }
   }
 
+  async function handleInviteResponse(response) {
+    setInviteError('');
+    try { await respondToLeagueInvite({ uid: user.uid, response }); }
+    catch (e) { setInviteError(e.message); }
+  }
+
   if (loading) return <LoadingSkeleton />;
 
   const status = league?.status ?? null;
-  const canConfigure = !status || status === 'setup' || status === 'completed';
+  const canConfigure = !status || status === 'completed';
 
   return (
     <div className="space-y-8 pb-24 md:pb-10 max-w-5xl mx-auto">
@@ -126,6 +134,18 @@ export default function TeamLeague() {
 
       {/* ── Phase content ── */}
       {!league && <EmptyState onSetup={() => setShowConfig(true)} />}
+
+      {status === 'inviting' && (
+        <InvitingPhase
+          league={league}
+          playerById={playerById}
+          userId={user?.uid}
+          isAdmin={isAdmin}
+          onRespond={handleInviteResponse}
+          onReconfigure={() => setShowConfig(true)}
+          error={inviteError}
+        />
+      )}
 
       {status === 'setup' && (
         <SetupPhase league={league} playerById={playerById} />
@@ -216,6 +236,144 @@ function SetupPhase({ league, playerById }) {
           <TeamCard color="orange" label="Team A" players={teamA} playerById={playerById} />
           <TeamCard color="blue" label="Team B" players={teamB} playerById={playerById} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────────────────────────────────────── */
+/* Phase: Inviting                                           */
+/* ────────────────────────────────────────────────────────── */
+
+function InvitingPhase({ league, playerById, userId, isAdmin, onRespond, onReconfigure, error }) {
+  const [busy, setBusy] = useState(false);
+  const inviteStatus = league?.inviteStatus || {};
+  const entries = Object.entries(inviteStatus);
+  const accepted = entries.filter(([, v]) => v.status === 'accepted').length;
+  const anyDeclined = entries.some(([, v]) => v.status === 'declined');
+  const myInvite = inviteStatus[userId];
+  const myPending = myInvite?.status === 'pending';
+
+  async function respond(response) {
+    setBusy(true);
+    try { await onRespond(response); } finally { setBusy(false); }
+  }
+
+  const teamEntries = (team) => entries.filter(([, v]) => v.team === team);
+
+  function InviteRow({ uid, status: st }) {
+    const p = playerById[uid];
+    const icon = st === 'accepted' ? '✅' : st === 'declined' ? '❌' : '⏳';
+    const cls  = st === 'accepted' ? 'text-green-400' : st === 'declined' ? 'text-red-400' : 'text-slate-500';
+    return (
+      <div className="flex items-center gap-3 py-2.5 border-b border-white/[0.05] last:border-0">
+        <span className="text-base">{icon}</span>
+        <div className="flex-1 min-w-0">
+          <div className="font-semibold text-sm truncate">{p?.displayName || '…'}</div>
+          {p?.username && <div className="text-[10px] text-slate-500">@{p.username}</div>}
+        </div>
+        <span className={`text-[10px] font-bold uppercase tracking-wide ${cls}`}>{st}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* My invite banner */}
+      {myPending && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass p-5 sm:p-6 border border-rl-orange/30 relative overflow-hidden"
+        >
+          <div className="absolute inset-0 pointer-events-none"
+            style={{ background: 'radial-gradient(60% 120% at 50% 0%, rgba(245,130,32,0.10), transparent)' }} />
+          <div className="relative flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex-1">
+              <div className="label flex items-center gap-1.5 text-rl-orange mb-1">
+                <Shield size={11} /> League invite
+              </div>
+              <p className="text-white font-bold text-lg">
+                You've been invited to <span className="neon-orange">Team {myInvite.team}</span>
+              </p>
+              <p className="text-slate-400 text-sm mt-0.5">
+                Accept to lock in your spot before the league kicks off.
+              </p>
+            </div>
+            <div className="flex gap-2 flex-shrink-0">
+              <button
+                onClick={() => respond('declined')}
+                disabled={busy}
+                className="btn-secondary text-sm disabled:opacity-40"
+              >
+                Decline
+              </button>
+              <motion.button
+                whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                onClick={() => respond('accepted')}
+                disabled={busy}
+                className="btn-primary text-sm disabled:opacity-40"
+              >
+                <Check size={14} /> Accept
+              </motion.button>
+            </div>
+          </div>
+          {error && <p className="text-rl-orange text-xs mt-3 relative">{error}</p>}
+        </motion.div>
+      )}
+
+      {/* Status card */}
+      <div className="glass p-5 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="display text-lg font-black tracking-wide">Waiting for confirmations</h2>
+            <p className="text-sm text-slate-400 mt-0.5">Invites sent — players need to accept.</p>
+          </div>
+          <div className="text-right flex-shrink-0">
+            <div className="display text-2xl font-black tabular-nums">
+              {accepted}<span className="text-slate-600">/{entries.length}</span>
+            </div>
+            <div className="text-[10px] uppercase tracking-widest text-slate-500">confirmed</div>
+          </div>
+        </div>
+
+        {/* Progress bar */}
+        <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+          <motion.div
+            className="h-full rounded-full bg-rl-orange"
+            animate={{ width: `${(accepted / Math.max(entries.length, 1)) * 100}%` }}
+            transition={{ duration: 0.5 }}
+          />
+        </div>
+
+        {/* Team columns */}
+        <div className="grid sm:grid-cols-2 gap-4">
+          {[['A', 'orange'], ['B', 'blue']].map(([team, color]) => (
+            <div key={team} className={`glass-soft p-4 rounded-xl border ${color === 'orange' ? 'border-rl-orange/20' : 'border-rl-blue/20'}`}>
+              <div className={`display font-bold tracking-wide text-sm mb-2 ${color === 'orange' ? 'text-rl-orange' : 'text-rl-blue'}`}>
+                Team {team}
+              </div>
+              {teamEntries(team).map(([uid, { status: st }]) => (
+                <InviteRow key={uid} uid={uid} status={st} />
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* Admin actions */}
+        {isAdmin && (
+          <div className="flex items-center gap-3 pt-1 border-t border-white/[0.06]">
+            <button
+              onClick={onReconfigure}
+              className="btn-ghost text-sm flex items-center gap-1.5 text-slate-400"
+            >
+              <RotateCcw size={13} /> Reconfigure teams
+            </button>
+            {anyDeclined && (
+              <span className="text-xs text-amber-400">Someone declined — consider reconfiguring.</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -962,32 +1120,40 @@ function DevPanel({ league, userId, onClear }) {
   );
 }
 
-/* ── Configure modal ── */
+/* ── Configure modal — invite friends to teams ── */
 
 function ConfigureModal({ players, current, userId, onClose }) {
-  const [teamA, setTeamA] = useState(current?.teamA ?? ['', '']);
-  const [teamB, setTeamB] = useState(current?.teamB ?? ['', '']);
+  const [assignments, setAssignments] = useState(() => {
+    // Pre-fill from existing invites when reconfiguring
+    if (current?.inviteStatus) {
+      const prev = {};
+      Object.entries(current.inviteStatus).forEach(([uid, { team }]) => { prev[uid] = team; });
+      return prev;
+    }
+    return {};
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const allChosen = teamA.every(Boolean) && teamB.every(Boolean);
-  const allUnique = new Set([...teamA, ...teamB].filter(Boolean)).size === 4;
-  const ready = allChosen && allUnique;
+  const teamA = Object.entries(assignments).filter(([, t]) => t === 'A').map(([uid]) => uid);
+  const teamB = Object.entries(assignments).filter(([, t]) => t === 'B').map(([uid]) => uid);
+  const ready = teamA.length === 2 && teamB.length === 2;
 
-  function setSlot(team, idx, val) {
-    if (team === 'A') setTeamA((t) => t.map((v, i) => (i === idx ? val : v)));
-    else setTeamB((t) => t.map((v, i) => (i === idx ? val : v)));
+  function toggleTeam(uid, team) {
+    setAssignments((prev) => ({ ...prev, [uid]: prev[uid] === team ? null : team }));
   }
 
-  async function save() {
+  async function sendInvites() {
     if (!ready) return;
     setSaving(true);
     setError('');
     try {
-      await configureLeague({ teamA, teamB, createdBy: userId });
+      const invites = {};
+      Object.entries(assignments).forEach(([uid, team]) => { if (team) invites[uid] = team; });
+      await configureLeague({ invites, createdBy: userId });
       onClose();
-    } catch (err) {
-      setError(err.message);
+    } catch (e) {
+      setError(e.message);
     } finally {
       setSaving(false);
     }
@@ -1000,67 +1166,125 @@ function ConfigureModal({ players, current, userId, onClose }) {
       onClick={onClose}
     >
       <motion.div
-        className="relative w-full max-w-lg glass p-6 sm:p-8"
+        className="relative w-full max-w-lg glass p-6 sm:p-8 max-h-[90vh] overflow-y-auto"
         initial={{ scale: 0.92, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95 }}
         transition={{ type: 'spring', stiffness: 240, damping: 22 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center">
             <Swords size={18} className="text-rl-orange" />
           </div>
           <div>
-            <h2 className="display text-xl font-black tracking-wide">Configure League Teams</h2>
-            <p className="text-sm text-slate-400">Fixed for the whole league season.</p>
+            <h2 className="display text-xl font-black tracking-wide">Invite to League</h2>
+            <p className="text-sm text-slate-400">Assign friends to teams — they'll get an invite.</p>
           </div>
         </div>
 
-        {current && current.status !== 'completed' && (
-          <div className="glass-soft p-3 rounded-xl mb-5 flex items-start gap-2 text-sm text-rl-orange">
-            <RotateCcw size={14} className="mt-0.5 flex-shrink-0" />
-            <span>This will reset the current league and restart the voting process.</span>
+        {/* Slot counters */}
+        <div className="flex items-center gap-4 mb-5 mt-4">
+          <div className="flex items-center gap-1.5 text-sm">
+            <span className="w-2 h-2 rounded-full bg-rl-orange" />
+            <span className="text-slate-400">Team A:</span>
+            <span className={`font-black tabular-nums ${teamA.length === 2 ? 'text-rl-orange' : 'text-white'}`}>
+              {teamA.length}/2
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-sm">
+            <span className="w-2 h-2 rounded-full bg-rl-blue" />
+            <span className="text-slate-400">Team B:</span>
+            <span className={`font-black tabular-nums ${teamB.length === 2 ? 'text-rl-blue' : 'text-white'}`}>
+              {teamB.length}/2
+            </span>
+          </div>
+          {ready && (
+            <motion.span
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="ml-auto text-xs text-green-400 font-bold"
+            >
+              ✓ Ready to send
+            </motion.span>
+          )}
+        </div>
+
+        {/* Player list */}
+        {players.length === 0 ? (
+          <div className="text-center py-8 text-slate-500 text-sm">
+            Add friends first via the Friends page.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {players.map((p) => {
+              const assigned = assignments[p.id];
+              const aFull = teamA.length >= 2 && assigned !== 'A';
+              const bFull = teamB.length >= 2 && assigned !== 'B';
+
+              return (
+                <motion.div
+                  key={p.id}
+                  layout
+                  className={`flex items-center gap-3 p-3.5 rounded-xl border transition-colors ${
+                    assigned === 'A' ? 'bg-rl-orange/[0.07] border-rl-orange/25' :
+                    assigned === 'B' ? 'bg-rl-blue/[0.07] border-rl-blue/25' :
+                    'bg-white/[0.03] border-white/[0.07]'
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-sm truncate">{p.displayName}</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      {p.username ? `@${p.username} · ` : ''}{Math.round(p.mmr ?? 0)} MMR
+                    </div>
+                  </div>
+
+                  {/* Team A button */}
+                  <button
+                    onClick={() => !aFull && toggleTeam(p.id, 'A')}
+                    disabled={aFull}
+                    className={`w-9 h-9 rounded-lg text-xs font-black transition-all flex-shrink-0 ${
+                      assigned === 'A'
+                        ? 'bg-rl-orange text-rl-navyDeep shadow-[0_0_12px_rgba(245,130,32,0.4)]'
+                        : aFull
+                        ? 'bg-white/[0.03] text-slate-700 cursor-not-allowed'
+                        : 'bg-rl-orange/10 text-rl-orange hover:bg-rl-orange/20'
+                    }`}
+                  >
+                    A
+                  </button>
+
+                  {/* Team B button */}
+                  <button
+                    onClick={() => !bFull && toggleTeam(p.id, 'B')}
+                    disabled={bFull}
+                    className={`w-9 h-9 rounded-lg text-xs font-black transition-all flex-shrink-0 ${
+                      assigned === 'B'
+                        ? 'bg-rl-blue text-rl-navyDeep shadow-[0_0_12px_rgba(0,191,255,0.4)]'
+                        : bFull
+                        ? 'bg-white/[0.03] text-slate-700 cursor-not-allowed'
+                        : 'bg-rl-blue/10 text-rl-blue hover:bg-rl-blue/20'
+                    }`}
+                  >
+                    B
+                  </button>
+                </motion.div>
+              );
+            })}
           </div>
         )}
 
-        <div className="grid sm:grid-cols-2 gap-4">
-          <LeagueTeamCol color="orange" title="Team A" team={teamA} players={players} exclude={teamB} onChange={(i, v) => setSlot('A', i, v)} />
-          <LeagueTeamCol color="blue"   title="Team B" team={teamB} players={players} exclude={teamA} onChange={(i, v) => setSlot('B', i, v)} />
-        </div>
+        {error && <p className="text-rl-orange text-sm mt-4">{error}</p>}
 
-        {!allUnique && allChosen && <p className="text-rl-orange text-sm mt-3">Each player can only be on one team.</p>}
-        {error && <p className="text-rl-orange text-sm mt-3">{error}</p>}
-
-        <div className="flex justify-between gap-2 mt-6">
+        <div className="flex justify-between gap-3 mt-6">
           <button onClick={onClose} className="btn-secondary">Cancel</button>
-          <button onClick={save} disabled={!ready || saving}
-            className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed">
-            {saving ? 'Saving…' : <><Check size={16} /> Save teams</>}
+          <button
+            onClick={sendInvites}
+            disabled={!ready || saving}
+            className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {saving ? 'Sending…' : <><Check size={16} /> Send invites</>}
           </button>
         </div>
       </motion.div>
     </motion.div>
-  );
-}
-
-function LeagueTeamCol({ color, title, team, players, exclude, onChange }) {
-  const titleClass = color === 'orange' ? 'text-rl-orange' : 'text-rl-blue';
-  return (
-    <div className="glass-soft p-4">
-      <div className={`display font-bold tracking-wide mb-3 ${titleClass}`}>{title}</div>
-      <div className="space-y-2">
-        {[0, 1].map((i) => (
-          <select key={i} value={team[i]} onChange={(e) => onChange(i, e.target.value)} className="input w-full">
-            <option value="">— pick a player —</option>
-            {players
-              .filter((p) => !exclude.includes(p.id) && (team[i] === p.id || !team.includes(p.id)))
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}{p.username ? ` (@${p.username})` : ''}
-                </option>
-              ))}
-          </select>
-        ))}
-      </div>
-    </div>
   );
 }

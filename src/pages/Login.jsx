@@ -78,10 +78,6 @@ export default function Login() {
           </div>
         )}
 
-        <p className="text-center text-[11px] text-slate-500 mt-6">
-          New players are seeded at <span className="text-slate-300">Silver II</span>. Win
-          to climb.
-        </p>
       </motion.div>
     </div>
   );
