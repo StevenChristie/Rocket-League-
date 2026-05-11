@@ -1,17 +1,14 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Crown, Flame, Trophy, TrendingUp, ChevronUp, ChevronDown, Sparkles, Swords, Clock,
+  Crown, Flame, Trophy, TrendingUp, ChevronUp, ChevronDown, Sparkles,
 } from 'lucide-react';
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFriends, useFriendPlayers } from '../hooks/useFriends.js';
 import RankBadge from '../components/RankBadge.jsx';
 import MmrBar from '../components/MmrBar.jsx';
 import { rankFromMmr } from '../lib/ranks.js';
-import {
-  db, collection, query, orderBy, getDocs, limit, doc, getDoc,
-} from '../lib/firebase.js';
 
 export default function Leaderboard() {
   const { user } = useAuth();
@@ -81,8 +78,6 @@ export default function Leaderboard() {
         </section>
       )}
 
-      {/* ── Recent activity feed ── */}
-      <ActivityFeed playerMap={Object.fromEntries(sorted.map((p) => [p.id, p]))} />
     </div>
   );
 }
@@ -335,17 +330,6 @@ function PlayerRow({ player, rank }) {
           {player.username && (
             <span className="text-[10px] text-slate-500">@{player.username}</span>
           )}
-          {streak !== 0 && (
-            <span className={`text-xs flex items-center gap-0.5 px-1.5 py-0.5 rounded font-bold ${
-              isHot  ? 'bg-green-500/15 text-green-400' :
-              isCold ? 'bg-red-500/15   text-red-400'   : ''
-            }`}>
-              {isHot  && <ChevronUp   size={12} />}
-              {isCold && <ChevronDown size={12} />}
-              {Math.abs(streak)}
-              {streak >= 3 && <Flame size={11} className="ml-0.5" />}
-            </span>
-          )}
         </div>
         <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
           <span className="font-semibold" style={{ color: r.tier.color }}>{r.fullName}</span>
@@ -421,130 +405,3 @@ function Empty() {
   );
 }
 
-/* ── Activity feed ── */
-
-function useRecentActivity() {
-  const [sessions, setSessions] = useState([]);
-  const [playerMap, setPlayerMap] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!db) { setLoading(false); return; }
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const snap = await getDocs(
-          query(collection(db, 'sessions'), orderBy('createdAt', 'desc'), limit(8))
-        );
-        const docs = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((s) => s.closed && s.matchWinner);
-
-        if (cancelled || docs.length === 0) { setLoading(false); return; }
-        setSessions(docs);
-
-        // Load all unique player UIDs from these sessions
-        const uids = new Set();
-        docs.forEach((s) => {
-          (s.teamA || []).forEach((id) => uids.add(id));
-          (s.teamB || []).forEach((id) => uids.add(id));
-        });
-        const snaps = await Promise.all([...uids].map((id) => getDoc(doc(db, 'players', id))));
-        if (cancelled) return;
-        const byId = {};
-        snaps.forEach((s) => { if (s.exists()) byId[s.id] = s.data(); });
-        setPlayerMap(byId);
-      } catch {
-        // Silently skip — activity feed is non-critical
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    load();
-    return () => { cancelled = true; };
-  }, []);
-
-  return { sessions, playerMap, loading };
-}
-
-function fmtRelative(timestamp) {
-  if (!timestamp) return '';
-  const d = timestamp?.toDate ? timestamp.toDate() : new Date(timestamp);
-  if (isNaN(d)) return '';
-  const diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 60)   return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-function ActivityFeed({ playerMap: knownPlayers }) {
-  const { sessions, playerMap: fetchedPlayers, loading } = useRecentActivity();
-  // Merge known players (from friends list) with additionally fetched ones
-  const allPlayers = { ...fetchedPlayers, ...knownPlayers };
-
-  if (loading || sessions.length === 0) return null;
-
-  return (
-    <motion.section
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.2 }}
-    >
-      <div className="flex items-center gap-2 mb-4">
-        <h2 className="display text-sm font-bold tracking-[0.3em] text-slate-400 uppercase">
-          Recent Activity
-        </h2>
-        <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-      </div>
-
-      <div className="glass overflow-hidden">
-        <ul className="divide-y divide-white/[0.04]">
-          {sessions.map((s, i) => {
-            const aNames = (s.teamA || []).map((uid) => allPlayers[uid]?.displayName || '…').join(' & ');
-            const bNames = (s.teamB || []).map((uid) => allPlayers[uid]?.displayName || '…').join(' & ');
-            const winnerIsA = s.matchWinner === 'A';
-            const aW = s.teamAGameWins ?? 0;
-            const bW = s.teamBGameWins ?? 0;
-            const timeStr = fmtRelative(s.createdAt);
-
-            return (
-              <motion.li
-                key={s.id}
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.05 }}
-                className="px-4 py-3.5 flex items-center gap-3"
-              >
-                <div className="w-8 h-8 rounded-xl bg-rl-orange/10 border border-rl-orange/15 flex items-center justify-center flex-shrink-0">
-                  <Swords size={13} className="text-rl-orange" />
-                </div>
-                <div className="flex-1 min-w-0 text-sm">
-                  <div className="truncate">
-                    <span className={`font-semibold ${winnerIsA ? 'text-white' : 'text-slate-400'}`}>{aNames}</span>
-                    <span className="text-slate-600 mx-1.5 font-bold tabular-nums">{aW}–{bW}</span>
-                    <span className={`font-semibold ${!winnerIsA ? 'text-white' : 'text-slate-400'}`}>{bNames}</span>
-                  </div>
-                  {timeStr && (
-                    <div className="flex items-center gap-1 text-[10px] text-slate-600 mt-0.5">
-                      <Clock size={9} /> {timeStr}
-                    </div>
-                  )}
-                </div>
-                <div className={`text-[10px] font-black px-1.5 py-0.5 rounded tracking-wide flex-shrink-0 ${
-                  winnerIsA
-                    ? 'bg-rl-orange/15 text-rl-orange'
-                    : 'bg-rl-blue/15 text-rl-blue'
-                }`}>
-                  {winnerIsA ? aNames.split(' & ')[0] : bNames.split(' & ')[0]} won
-                </div>
-              </motion.li>
-            );
-          })}
-        </ul>
-      </div>
-    </motion.section>
-  );
-}

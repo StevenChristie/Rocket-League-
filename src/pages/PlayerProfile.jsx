@@ -1,79 +1,74 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Flame, Target, Crown } from 'lucide-react';
-import {
-  db, doc, getDoc, collection, query, where, getDocs,
-} from '../lib/firebase.js';
+import { ChevronLeft, Flame, Crown, Zap } from 'lucide-react';
+import { db, doc, getDoc } from '../lib/firebase.js';
 import RankBadge from '../components/RankBadge.jsx';
 import MmrBar from '../components/MmrBar.jsx';
 import { rankFromMmr } from '../lib/ranks.js';
+
+/* ── Count-up animation ── */
+function CountUp({ to, delay = 0, suffix = '' }) {
+  const [val, setVal] = useState(0);
+  useEffect(() => {
+    if (!to) return;
+    let raf;
+    const timer = setTimeout(() => {
+      const start = Date.now();
+      const dur = 1100;
+      const tick = () => {
+        const p = Math.min((Date.now() - start) / dur, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        setVal(Math.round(eased * to));
+        if (p < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }, delay);
+    return () => { clearTimeout(timer); cancelAnimationFrame(raf); };
+  }, [to, delay]);
+  return <>{val}{suffix}</>;
+}
+
+/* ── Animated stat card ── */
+function StatCard({ label, value, cls = 'text-white', index = 0, countUp = false, suffix = '' }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.15 + index * 0.06, type: 'spring', stiffness: 260, damping: 24 }}
+      className="glass-soft p-4 rounded-2xl text-center"
+    >
+      <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500 font-bold">{label}</div>
+      <div className={`display text-2xl font-black tabular-nums mt-1 ${cls}`}>
+        {countUp && typeof value === 'number'
+          ? <CountUp to={value} delay={200 + index * 60} suffix={suffix} />
+          : value}
+      </div>
+    </motion.div>
+  );
+}
 
 export default function PlayerProfile() {
   const { uid } = useParams();
   const navigate = useNavigate();
   const [player, setPlayer] = useState(null);
-  const [recentMatches, setRecentMatches] = useState([]);
-  const [playerMap, setPlayerMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!uid || !db) { setLoading(false); return; }
-    loadProfile();
-  }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function loadProfile() {
-    try {
-      const playerSnap = await getDoc(doc(db, 'players', uid));
-      if (!playerSnap.exists()) {
-        setError('Player not found');
-        setLoading(false);
-        return;
-      }
-      setPlayer({ id: playerSnap.id, ...playerSnap.data() });
-
-      // Get recent matches — try array-contains queries, ignore index errors
-      let allMatches = [];
-      try {
-        const [aSnap, bSnap] = await Promise.all([
-          getDocs(query(collection(db, 'matches'), where('teamA', 'array-contains', uid))),
-          getDocs(query(collection(db, 'matches'), where('teamB', 'array-contains', uid))),
-        ]);
-        allMatches = [
-          ...aSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-          ...bSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-        ]
-          .filter((m) => !m.isWarmup)
-          .sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0))
-          .slice(0, 12);
-      } catch {
-        // Firestore index not yet created — skip recent games silently
-      }
-
-      setRecentMatches(allMatches);
-
-      // Batch-load all player names from those matches
-      const allUids = new Set();
-      allMatches.forEach((m) => {
-        (m.teamA || []).forEach((id) => allUids.add(id));
-        (m.teamB || []).forEach((id) => allUids.add(id));
-      });
-      allUids.add(uid); // ensure self is loaded
-      const snaps = await Promise.all([...allUids].map((id) => getDoc(doc(db, 'players', id))));
-      const byId = {};
-      snaps.forEach((s) => { if (s.exists()) byId[s.id] = s.data(); });
-      setPlayerMap(byId);
-    } catch (e) {
-      setError(e.message || 'Failed to load profile');
-    } finally {
-      setLoading(false);
-    }
-  }
+    getDoc(doc(db, 'players', uid))
+      .then((snap) => {
+        if (!snap.exists()) { setError('Player not found'); return; }
+        setPlayer({ id: snap.id, ...snap.data() });
+      })
+      .catch((e) => setError(e.message || 'Failed to load'))
+      .finally(() => setLoading(false));
+  }, [uid]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-32 text-slate-500 animate-pulse text-sm">
+      <div className="flex items-center justify-center py-40 text-slate-500 animate-pulse text-sm">
         Loading…
       </div>
     );
@@ -81,60 +76,91 @@ export default function PlayerProfile() {
 
   if (error || !player) {
     return (
-      <div className="max-w-xl mx-auto py-16 text-center space-y-4">
+      <div className="max-w-xl mx-auto py-20 text-center space-y-4">
         <p className="text-slate-400">{error || 'Player not found'}</p>
         <button onClick={() => navigate(-1)} className="btn-ghost">Go back</button>
       </div>
     );
   }
 
-  const r = rankFromMmr(player.mmr ?? 0);
-  const gp = player.gamesPlayed ?? 0;
-  const mw = player.matchWins ?? 0;
-  const ml = player.matchLosses ?? 0;
-  const gw = player.wins ?? 0;
-  const gl = player.losses ?? 0;
-  const winRate = mw + ml > 0 ? Math.round((mw / (mw + ml)) * 100) : 0;
+  const r         = rankFromMmr(player.mmr ?? 0);
+  const gp        = player.gamesPlayed ?? 0;
+  const mw        = player.matchWins ?? 0;
+  const ml        = player.matchLosses ?? 0;
+  const gw        = player.wins ?? 0;
+  const winRate   = mw + ml > 0 ? Math.round((mw / (mw + ml)) * 100) : 0;
+  const streak    = player.currentStreak ?? 0;
+  const bestStreak = player.bestStreak ?? 0;
+  const isHot     = streak >= 3;
   const avgGoals   = gp > 0 ? ((player.goals   ?? 0) / gp).toFixed(1) : '—';
   const avgAssists = gp > 0 ? ((player.assists ?? 0) / gp).toFixed(1) : '—';
   const avgSaves   = gp > 0 ? ((player.saves   ?? 0) / gp).toFixed(1) : '—';
-  const streak = player.currentStreak ?? 0;
 
   return (
-    <div className="space-y-6 pb-24 md:pb-10 max-w-2xl mx-auto">
-      {/* Back */}
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
-        <button
-          onClick={() => navigate(-1)}
-          className="btn-ghost flex items-center gap-1 text-sm -ml-1"
-        >
-          <ChevronLeft size={16} /> Back
-        </button>
-      </motion.div>
+    <div className="pb-24 md:pb-10 max-w-5xl mx-auto space-y-5">
 
-      {/* Player hero card */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="panel p-6 sm:p-8 relative overflow-hidden"
+      {/* Back */}
+      <motion.button
+        initial={{ opacity: 0, x: -8 }}
+        animate={{ opacity: 1, x: 0 }}
+        onClick={() => navigate(-1)}
+        className="btn-ghost flex items-center gap-1 text-sm -ml-1"
       >
-        {/* Background glow */}
-        <div
+        <ChevronLeft size={16} /> Back
+      </motion.button>
+
+      {/* ── Hero card ── */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+        className="relative panel overflow-hidden p-8 sm:p-10"
+      >
+        {/* Animated background gradient */}
+        <motion.div
           className="absolute inset-0 pointer-events-none"
-          style={{
-            background: 'radial-gradient(60% 120% at 20% 50%, rgba(245,130,32,0.08), transparent 60%)',
+          animate={{
+            background: [
+              'radial-gradient(70% 140% at 15% 50%, rgba(245,130,32,0.11) 0%, transparent 55%)',
+              'radial-gradient(70% 140% at 25% 60%, rgba(245,130,32,0.16) 0%, transparent 55%)',
+              'radial-gradient(70% 140% at 15% 50%, rgba(245,130,32,0.11) 0%, transparent 55%)',
+            ],
           }}
+          transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
         />
 
-        <div className="relative flex items-start gap-5 flex-wrap">
-          {/* Rank badge + streak */}
+        {/* Faint giant rank number watermark */}
+        <div
+          className="absolute display font-black select-none pointer-events-none text-rl-orange"
+          style={{ fontSize: '22rem', lineHeight: 1, opacity: 0.03, right: '-2%', top: '-10%' }}
+        >
+          {Math.round(player.mmr ?? 0)}
+        </div>
+
+        <div className="relative flex flex-col sm:flex-row items-center sm:items-start gap-8">
+
+          {/* Badge + glow ring */}
           <div className="relative flex-shrink-0">
+            {/* Outer glow pulse */}
+            <motion.div
+              className="absolute -inset-3 rounded-full"
+              animate={{
+                boxShadow: [
+                  '0 0 0px 0px rgba(245,130,32,0)',
+                  '0 0 30px 8px rgba(245,130,32,0.25)',
+                  '0 0 0px 0px rgba(245,130,32,0)',
+                ],
+              }}
+              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+            />
             <RankBadge mmr={player.mmr ?? 0} size="xl" showLabel={false} />
-            {streak >= 3 && (
+
+            {/* Streak fire badge */}
+            {isHot && (
               <motion.div
-                className="absolute -top-1 -right-1 bg-rl-orange text-rl-navyDeep text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-glow"
-                animate={{ scale: [1, 1.08, 1] }}
-                transition={{ duration: 1.4, repeat: Infinity }}
+                className="absolute -top-2 -right-2 bg-rl-orange text-rl-navyDeep text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-glow"
+                animate={{ scale: [1, 1.18, 1], y: [0, -3, 0] }}
+                transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
               >
                 <Flame size={10} /> {streak}
               </motion.div>
@@ -142,170 +168,129 @@ export default function PlayerProfile() {
           </div>
 
           {/* Identity */}
-          <div className="flex-1 min-w-0">
-            <div className="label flex items-center gap-1.5">
+          <div className="flex-1 min-w-0 text-center sm:text-left">
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="label flex items-center gap-1.5 justify-center sm:justify-start"
+            >
               <Crown size={11} className="text-rl-gold" /> Player Profile
-            </div>
-            <h1 className="display text-3xl sm:text-4xl font-black mt-1 leading-none">
+            </motion.div>
+
+            <motion.h1
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.14, type: 'spring', stiffness: 200, damping: 22 }}
+              className="display text-4xl sm:text-5xl font-black mt-1 leading-none"
+            >
               {player.displayName}
-            </h1>
+            </motion.h1>
+
             {player.username && (
-              <div className="text-slate-500 text-sm mt-1">@{player.username}</div>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.2 }}
+                className="text-slate-500 text-sm mt-1"
+              >
+                @{player.username}
+              </motion.div>
             )}
-            <div className="text-sm mt-2 font-semibold" style={{ color: r.tier.color }}>
+
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.22 }}
+              className="text-base font-semibold mt-2"
+              style={{ color: r.tier.color }}
+            >
               {r.fullName}
-            </div>
-            <div className="mt-3 max-w-xs">
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, scaleX: 0 }}
+              animate={{ opacity: 1, scaleX: 1 }}
+              transition={{ delay: 0.3, duration: 0.6, ease: 'easeOut' }}
+              style={{ transformOrigin: 'left' }}
+              className="mt-3 max-w-sm"
+            >
               <MmrBar mmr={player.mmr ?? 0} />
-            </div>
+            </motion.div>
           </div>
-        </div>
 
-        {/* Stats grid */}
-        <div className="relative grid grid-cols-3 sm:grid-cols-6 gap-3 mt-6">
-          {[
-            { label: 'MMR',     value: Math.round(player.mmr ?? 0),               cls: 'neon-orange' },
-            { label: 'Peak',    value: Math.round(player.peakMmr ?? player.mmr ?? 0) },
-            { label: 'Win%',    value: `${winRate}%`                               },
-            { label: 'Goals',   value: avgGoals,    cls: 'text-rl-orange'          },
-            { label: 'Assists', value: avgAssists                                   },
-            { label: 'Saves',   value: avgSaves,    cls: 'text-rl-blue'            },
-          ].map(({ label, value, cls }) => (
-            <div key={label} className="glass-soft p-3 rounded-xl text-center">
-              <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
-              <div className={`display text-xl font-black tabular-nums mt-0.5 ${cls || 'text-white'}`}>
-                {value}
-              </div>
+          {/* Big MMR */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.18, type: 'spring', stiffness: 200, damping: 20 }}
+            className="flex-shrink-0 text-center"
+          >
+            <div className="text-[10px] uppercase tracking-[0.25em] text-slate-500 font-bold">MMR</div>
+            <div className="display text-6xl sm:text-7xl font-black neon-orange tabular-nums leading-none mt-1">
+              <CountUp to={Math.round(player.mmr ?? 0)} delay={300} />
             </div>
-          ))}
+            {isHot && (
+              <motion.div
+                className="flex items-center justify-center gap-1 text-rl-orange text-xs font-bold mt-2"
+                animate={{ opacity: [0.7, 1, 0.7] }}
+                transition={{ duration: 1.2, repeat: Infinity }}
+              >
+                <Zap size={12} /> On fire
+              </motion.div>
+            )}
+          </motion.div>
         </div>
-
-        {/* Match W/L/Streak row */}
-        <div className="relative grid grid-cols-4 gap-3 mt-3">
-          <div className="glass-soft p-3 rounded-xl text-center">
-            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">Match W</div>
-            <div className="display text-xl font-black text-green-400 mt-0.5">{mw}</div>
-          </div>
-          <div className="glass-soft p-3 rounded-xl text-center">
-            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">Match L</div>
-            <div className="display text-xl font-black text-red-400 mt-0.5">{ml}</div>
-          </div>
-          <div className="glass-soft p-3 rounded-xl text-center">
-            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">Game W</div>
-            <div className="display text-xl font-black text-white mt-0.5">{gw}</div>
-          </div>
-          <div className="glass-soft p-3 rounded-xl text-center">
-            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">Best Run</div>
-            <div className="display text-xl font-black text-rl-orange mt-0.5 flex items-center justify-center gap-1">
-              <Flame size={14} />
-              {player.bestStreak ?? 0}
-            </div>
-          </div>
-        </div>
-
-        {/* Total goals / assists / saves */}
-        {gp > 0 && (
-          <div className="relative grid grid-cols-3 gap-3 mt-3">
-            {[
-              { label: 'Total Goals',   value: player.goals   ?? 0, cls: 'text-rl-orange' },
-              { label: 'Total Assists', value: player.assists ?? 0, cls: 'text-slate-300'  },
-              { label: 'Total Saves',   value: player.saves   ?? 0, cls: 'text-rl-blue'   },
-            ].map(({ label, value, cls }) => (
-              <div key={label} className="glass-soft p-3 rounded-xl text-center">
-                <div className="text-[9px] uppercase tracking-[0.2em] text-slate-500">{label}</div>
-                <div className={`display text-xl font-black tabular-nums mt-0.5 ${cls}`}>{value}</div>
-                <div className="text-[9px] text-slate-600 mt-0.5">{gp} games</div>
-              </div>
-            ))}
-          </div>
-        )}
       </motion.div>
 
-      {/* Recent games */}
-      {recentMatches.length > 0 && (
+      {/* ── Primary stats ── */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+        <StatCard label="MMR"     value={Math.round(player.mmr ?? 0)} cls="neon-orange"    index={0} countUp />
+        <StatCard label="Peak"    value={Math.round(player.peakMmr ?? player.mmr ?? 0)}    index={1} countUp />
+        <StatCard label="Win%"    value={winRate}   suffix="%" cls="text-white"            index={2} countUp />
+        <StatCard label="Goals"   value={avgGoals}  cls="text-rl-orange"                   index={3} />
+        <StatCard label="Assists" value={avgAssists}                                        index={4} />
+        <StatCard label="Saves"   value={avgSaves}  cls="text-rl-blue"                     index={5} />
+      </div>
+
+      {/* ── Record row ── */}
+      <div className="grid grid-cols-4 gap-3">
+        <StatCard label="Match W"    value={mw}          cls="text-green-400" index={6}  countUp />
+        <StatCard label="Match L"    value={ml}          cls="text-red-400"   index={7}  countUp />
+        <StatCard label="Game W"     value={gw}                               index={8}  countUp />
+        <StatCard label="Best Streak" value={bestStreak} cls="text-rl-orange" index={9}  countUp />
+      </div>
+
+      {/* ── Totals (only if they have games logged) ── */}
+      {gp > 0 && (
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
+          transition={{ delay: 0.5 }}
+          className="grid grid-cols-3 gap-3"
         >
-          <h2 className="display text-sm font-bold tracking-[0.3em] text-slate-400 uppercase mb-3">
-            Recent Games
-          </h2>
-          <div className="glass overflow-hidden">
-            {/* Header */}
-            <div className="px-4 py-2.5 border-b border-white/[0.06] grid grid-cols-[2.5rem_1fr_auto_3.5rem] gap-3 text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              <span>W/L</span>
-              <span>Teams</span>
-              <span className="text-center">Stats</span>
-              <span className="text-right">MMR</span>
-            </div>
-            <ul className="divide-y divide-white/[0.04]">
-              {recentMatches.map((match, i) => {
-                const onTeamA = (match.teamA || []).includes(uid);
-                const myTeam = onTeamA ? 'A' : 'B';
-                const won = match.winner === myTeam;
-                const aNames = (match.teamA || []).map((id) => playerMap[id]?.displayName || '…').join(' & ');
-                const bNames = (match.teamB || []).map((id) => playerMap[id]?.displayName || '…').join(' & ');
-                const myStats = match.playerStats?.[uid];
-
-                return (
-                  <motion.li
-                    key={match.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: i * 0.04 }}
-                    className="px-4 py-3 grid grid-cols-[2.5rem_1fr_auto_3.5rem] gap-3 items-center"
-                  >
-                    {/* W/L pill */}
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black flex-shrink-0 ${
-                      won ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'
-                    }`}>
-                      {won ? 'W' : 'L'}
-                    </div>
-
-                    {/* Teams */}
-                    <div className="min-w-0 text-sm">
-                      <div className="truncate">
-                        <span className="text-rl-orange font-semibold">{aNames}</span>
-                        <span className="text-slate-600 mx-1.5 text-xs">vs</span>
-                        <span className="text-rl-blue font-semibold">{bNames}</span>
-                      </div>
-                      {match.scoreA != null && (
-                        <div className="text-xs text-slate-500 tabular-nums">
-                          {match.scoreA}–{match.scoreB}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* My stats */}
-                    {myStats ? (
-                      <div className="text-[10px] text-right space-y-0.5 flex-shrink-0">
-                        {myStats.goals   > 0 && <div className="text-rl-orange font-bold">{myStats.goals}G</div>}
-                        {myStats.assists > 0 && <div className="text-slate-300">{myStats.assists}A</div>}
-                        {myStats.saves   > 0 && <div className="text-rl-blue font-bold">{myStats.saves}S</div>}
-                      </div>
-                    ) : (
-                      <div className="text-slate-700 text-xs">—</div>
-                    )}
-
-                    {/* MMR delta */}
-                    <div className={`text-sm font-black tabular-nums text-right flex-shrink-0 ${won ? 'text-green-400' : 'text-red-400'}`}>
-                      {match.mmrDelta ? (won ? '+' : '–') + match.mmrDelta : '—'}
-                    </div>
-                  </motion.li>
-                );
-              })}
-            </ul>
-          </div>
+          {[
+            { label: 'Total Goals',   value: player.goals   ?? 0, cls: 'text-rl-orange' },
+            { label: 'Total Assists', value: player.assists ?? 0, cls: 'text-slate-300'  },
+            { label: 'Total Saves',   value: player.saves   ?? 0, cls: 'text-rl-blue'   },
+          ].map(({ label, value, cls }, i) => (
+            <motion.div
+              key={label}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.55 + i * 0.07, type: 'spring', stiffness: 240, damping: 24 }}
+              className="glass-soft p-4 rounded-2xl text-center"
+            >
+              <div className="text-[9px] uppercase tracking-[0.22em] text-slate-500 font-bold">{label}</div>
+              <div className={`display text-3xl font-black tabular-nums mt-1 ${cls}`}>
+                <CountUp to={value} delay={700 + i * 80} />
+              </div>
+              <div className="text-[9px] text-slate-600 mt-1">{gp} games</div>
+            </motion.div>
+          ))}
         </motion.div>
       )}
 
-      {recentMatches.length === 0 && gp === 0 && (
-        <div className="panel py-10 text-center">
-          <Target size={28} className="mx-auto text-slate-600 mb-3" />
-          <p className="text-slate-400 text-sm">No games recorded yet.</p>
-        </div>
-      )}
     </div>
   );
 }
