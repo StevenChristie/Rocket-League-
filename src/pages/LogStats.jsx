@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ChevronLeft, SkipForward } from 'lucide-react';
@@ -22,6 +22,27 @@ export default function LogStats() {
   const [playerById, setPlayerById] = useState({});
   // { [matchId]: { [uid]: { goals, assists, saves } } }
   const [stats, setStats] = useState({});
+
+  // Warn if winner has fewer goals than loser (possible data entry mistake)
+  const statsWarnings = useMemo(() => {
+    if (!session) return [];
+    const teamA = session.teamA || [];
+    const teamB = session.teamB || [];
+    const warnings = [];
+    matches.forEach((match, i) => {
+      const matchStats = stats[match.id];
+      if (!matchStats) return;
+      const aGoals = teamA.reduce((sum, uid) => sum + (matchStats[uid]?.goals ?? 0), 0);
+      const bGoals = teamB.reduce((sum, uid) => sum + (matchStats[uid]?.goals ?? 0), 0);
+      if (aGoals + bGoals === 0) return; // no goals entered — skip
+      if (match.winner === 'A' && aGoals < bGoals) {
+        warnings.push(`Game ${i + 1}: Team A won but has fewer recorded goals (${aGoals} vs ${bGoals})`);
+      } else if (match.winner === 'B' && bGoals < aGoals) {
+        warnings.push(`Game ${i + 1}: Team B won but has fewer recorded goals (${bGoals} vs ${aGoals})`);
+      }
+    });
+    return warnings;
+  }, [stats, matches, session]);
 
   useEffect(() => {
     if (!sessionId || !db) { setLoading(false); return; }
@@ -181,6 +202,23 @@ export default function LogStats() {
           />
         ))}
       </div>
+
+      {/* Stats warning */}
+      {statsWarnings.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 space-y-1"
+        >
+          <div className="text-xs font-bold text-amber-400">⚠ Stats look unusual</div>
+          {statsWarnings.map((w, i) => (
+            <div key={i} className="text-xs text-amber-400/80">{w}</div>
+          ))}
+          <div className="text-[10px] text-slate-500 mt-1">
+            Own goals can cause this — save anyway if it looks right.
+          </div>
+        </motion.div>
+      )}
 
       {/* Actions */}
       <div className="flex items-center gap-3 pt-2">

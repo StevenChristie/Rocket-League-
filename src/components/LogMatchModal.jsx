@@ -202,6 +202,20 @@ export default function LogMatchModal({ league, playerById, onClose, onDone }) {
     else onDone?.(savedSessionId);
   }
 
+  function handleRematch() {
+    // Reset all wizard state to play again with the same teams
+    setStep(0);
+    setDir(1);
+    setResults({});
+    setScores({});
+    setError('');
+    setMatchSummary(null);
+    setShowRankModal(false);
+    setPhase('pick');
+    setPlayerStats({});
+    setSavedSessionId(null);
+  }
+
   const slideVariants = {
     enter:  (d) => ({ x: d * 40, opacity: 0 }),
     center: { x: 0, opacity: 1 },
@@ -226,7 +240,7 @@ export default function LogMatchModal({ league, playerById, onClose, onDone }) {
             {matchSummary ? (
               <motion.div key="results" className="flex flex-col flex-1 min-h-0"
                 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                <ResultsView players={matchSummary} teamA={teamA} teamB={teamB} onDone={handleDone} />
+                <ResultsView players={matchSummary} teamA={teamA} teamB={teamB} onDone={handleDone} onRematch={handleRematch} />
               </motion.div>
             ) : (
               <motion.div key="wizard" className="flex flex-col flex-1 min-h-0" exit={{ opacity: 0 }}>
@@ -621,7 +635,7 @@ function StatStepper({ value, onChange, color }) {
 
 /* ── Results screen ── */
 
-function ResultsView({ players, teamA, teamB, onDone }) {
+function ResultsView({ players, teamA, teamB, onDone, onRematch }) {
   const teamAPlayers = players.filter((p) => teamA.includes(p.uid));
   const teamBPlayers = players.filter((p) => teamB.includes(p.uid));
   const hasRankChanges = players.some((p) => p.rankChange?.changed);
@@ -648,8 +662,17 @@ function ResultsView({ players, teamA, teamB, onDone }) {
         </div>
       </div>
 
-      <div className="px-5 pb-5 flex-shrink-0">
-        <button onClick={onDone} className="btn-primary w-full justify-center">
+      <div className="px-5 pb-5 flex-shrink-0 flex gap-2">
+        {onRematch && (
+          <button
+            onClick={onRematch}
+            className="btn-secondary flex-shrink-0"
+            title="Play again with same teams"
+          >
+            <Sparkles size={15} /> Rematch
+          </button>
+        )}
+        <button onClick={onDone} className="btn-primary flex-1 justify-center">
           {hasRankChanges
             ? <><Sparkles size={15} /> See rank changes</>
             : <><Check size={15} /> Done</>}

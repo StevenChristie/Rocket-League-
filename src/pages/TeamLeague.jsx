@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -467,6 +467,76 @@ function ActivePhase({ league, playerById, isOfficial, officialPlayer, onLog }) 
 /* Phase: Completed                                          */
 /* ────────────────────────────────────────────────────────── */
 
+/* ── Confetti canvas ── */
+
+function Confetti() {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width  = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const COLORS = ['#f58220', '#00bfff', '#ffc847', '#ff4545', '#a8ff78', '#ff88cc', '#fff'];
+    const particles = Array.from({ length: 160 }, () => ({
+      x:        Math.random() * canvas.width,
+      y:        Math.random() * canvas.height * -0.5 - 20,
+      w:        Math.random() * 10 + 5,
+      h:        Math.random() * 5 + 3,
+      color:    COLORS[Math.floor(Math.random() * COLORS.length)],
+      rotation: Math.random() * 360,
+      rotSpeed: (Math.random() - 0.5) * 7,
+      vx:       (Math.random() - 0.5) * 2.5,
+      vy:       Math.random() * 3.5 + 2,
+      opacity:  1,
+    }));
+
+    const startTime = Date.now();
+    const DURATION   = 5000;
+    const FADE_START = 3800;
+    let raf;
+
+    function draw() {
+      const elapsed = Date.now() - startTime;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rotation += p.rotSpeed;
+        if (elapsed > FADE_START) {
+          p.opacity = Math.max(0, 1 - (elapsed - FADE_START) / (DURATION - FADE_START));
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rotation * Math.PI) / 180);
+        ctx.globalAlpha = p.opacity;
+        ctx.fillStyle   = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+
+      if (elapsed < DURATION) {
+        raf = requestAnimationFrame(draw);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="fixed inset-0 pointer-events-none z-[60]"
+    />
+  );
+}
+
 function CompletedPhase({ league, playerById, onNewLeague, onResetSeason }) {
   const { teamA = [], teamB = [], teamAMatchWins = 0, teamBMatchWins = 0 } = league;
   const winner = teamAMatchWins >= teamBMatchWins ? 'A' : 'B';
@@ -475,6 +545,9 @@ function CompletedPhase({ league, playerById, onNewLeague, onResetSeason }) {
 
   return (
     <div className="space-y-5">
+      {/* Confetti burst on load */}
+      <Confetti />
+
       {/* Champion banner */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
