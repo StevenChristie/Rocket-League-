@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trophy, Shield, Crown, Settings, Check, Swords, RotateCcw,
-  ClipboardList, Vote, Users2,
+  ClipboardList, Vote, Users2, Bell, BellOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTeamLeague } from '../hooks/useTeamLeague.js';
 import { usePlayers } from '../hooks/usePlayers.js';
 import { configureLeague, openVoting, castVote, MATCH_LIMIT } from '../lib/teamLeague.js';
 import { resetSeason } from '../lib/firebase.js';
+import { useLeagueNotifications, requestNotificationPermission } from '../hooks/useLeagueNotifications.js';
 import LogMatchModal from '../components/LogMatchModal.jsx';
 import RankBadge from '../components/RankBadge.jsx';
 import {
@@ -26,6 +27,16 @@ export default function TeamLeague() {
   const [showLog, setShowLog] = useState(false);
   const [showResetSeason, setShowResetSeason] = useState(false);
   const [votingError, setVotingError] = useState('');
+
+  // Phase-change notifications
+  useLeagueNotifications(league);
+  const [notifPerm, setNotifPerm] = useState(
+    () => ('Notification' in window ? Notification.permission : 'unsupported')
+  );
+  async function handleEnableNotifications() {
+    const perm = await requestNotificationPermission();
+    setNotifPerm(perm);
+  }
 
   const playerById = useMemo(
     () => Object.fromEntries(players.map((p) => [p.id, p])),
@@ -72,6 +83,33 @@ export default function TeamLeague() {
           </h1>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Notification permission pill */}
+          {notifPerm === 'default' && (
+            <button
+              onClick={handleEnableNotifications}
+              className="btn-ghost text-xs flex items-center gap-1.5 text-slate-400 hover:text-white"
+              title="Get notified when voting opens, the league goes live, etc."
+            >
+              <Bell size={13} /> Notify me
+            </button>
+          )}
+          {notifPerm === 'granted' && (
+            <span
+              className="flex items-center gap-1.5 text-[11px] text-green-500/70 font-medium px-2 py-1"
+              title="Browser notifications are on"
+            >
+              <Bell size={12} /> Notifications on
+            </span>
+          )}
+          {notifPerm === 'denied' && (
+            <span
+              className="flex items-center gap-1.5 text-[11px] text-slate-600 px-2 py-1 cursor-default"
+              title="Notifications blocked in browser settings"
+            >
+              <BellOff size={12} /> Notifications blocked
+            </span>
+          )}
+
           {canConfigure && (
             <button onClick={() => setShowConfig(true)} className="btn-secondary text-sm">
               <Settings size={14} />
